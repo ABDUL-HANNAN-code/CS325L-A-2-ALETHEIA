@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Member 1 dashboard server tests: loopback-only binding, no external bind
-flag, case-name resolution and the X-Vestara POST guard."""
+flag, case-name resolution and the X-Aletheia POST guard."""
 
 import json
 import os
@@ -90,7 +90,7 @@ class ServerTests(unittest.TestCase):
             finally:
                 other.cleanup()
 
-    def test_post_guard_requires_x_vestara_and_local_host(self):
+    def test_post_guard_requires_x_aletheia_and_local_host(self):
         class FakeHandler(server.Handler):
             def __init__(self, headers):
                 self.headers = headers
@@ -99,7 +99,7 @@ class ServerTests(unittest.TestCase):
             def _json(self, code, payload):
                 self.sent.append((code, payload))
 
-        good = {"Host": "127.0.0.1:8484", "X-Vestara": "1"}
+        good = {"Host": "127.0.0.1:8484", "X-Aletheia": "1"}
         self.assertTrue(FakeHandler(good)._post_ok())
 
         missing = {"Host": "127.0.0.1:8484"}
@@ -107,7 +107,7 @@ class ServerTests(unittest.TestCase):
         self.assertFalse(f._post_ok())
         self.assertEqual(f.sent[-1][0], 403)
 
-        remote = {"Host": "evil.example", "X-Vestara": "1"}
+        remote = {"Host": "evil.example", "X-Aletheia": "1"}
         self.assertFalse(FakeHandler(remote)._post_ok())
 
         bad_origin = dict(good, Origin="http://evil.example")

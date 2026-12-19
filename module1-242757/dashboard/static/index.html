@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VESTARA OS — Forensic Workstation</title>
+<title>ALETHEIA OS — Forensic Workstation</title>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -12,7 +12,7 @@
     <div class="brand">
       <div class="mark" aria-hidden="true">V</div>
       <div>
-        <strong>VESTARA</strong>
+        <strong>ALETHEIA</strong>
         <small>Forensic Workstation</small>
       </div>
     </div>
@@ -42,7 +42,7 @@
     <header class="topbar">
       <div>
         <h1 id="case-title">No case open</h1>
-        <p id="case-meta" class="muted">Initialize a case with <code>vestara init</code>.</p>
+        <p id="case-meta" class="muted">Initialize a case with <code>aletheia init</code>.</p>
       </div>
       <div class="topbar-right">
         <span id="chain-badge" class="pill neutral">chain —</span>
@@ -134,7 +134,7 @@
     <section id="tools-panel" class="split">
       <article class="panel">
         <div class="panel-head"><h2>Evidence protection</h2></div>
-        <p class="muted small">Kernel block-layer flag via <code>/sys/block/&lt;disk&gt;/vestara_protected</code>. Acquisition from a block device refuses to start unless it reports <code>protected</code>.</p>
+        <p class="muted small">Kernel block-layer flag via <code>/sys/block/&lt;disk&gt;/aletheia_protected</code>. Acquisition from a block device refuses to start unless it reports <code>protected</code>.</p>
         <div class="inline-form">
           <input id="protect-device" placeholder="/dev/sdb" aria-label="Device">
           <button class="btn ghost" type="button" data-protect="status">Status</button>

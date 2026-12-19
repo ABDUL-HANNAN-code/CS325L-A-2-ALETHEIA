@@ -36,7 +36,7 @@ async function getJSON(url) {
 async function postJSON(url, payload) {
   const res = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Vestara": "1" },
+    headers: { "Content-Type": "application/json", "X-Aletheia": "1" },
     body: JSON.stringify(payload),
   });
   const body = await res.json().catch(() => ({ ok: false, error: "invalid response" }));
@@ -153,7 +153,7 @@ async function loadCase(name) {
   const body = await getJSON(`/api/case?case=${encodeURIComponent(name)}`);
   state.name = name;
   state.data = body.data;
-  localStorage.setItem("vestara.case", name);
+  localStorage.setItem("aletheia.case", name);
   render(body.data);
 }
 
@@ -166,10 +166,10 @@ async function loadCases() {
 
   if (!body.cases.length) {
     $("#case-title").textContent = "No cases found";
-    $("#case-meta").innerHTML = "Create one with <code>vestara init</code>.";
+    $("#case-meta").innerHTML = "Create one with <code>aletheia init</code>.";
     return;
   }
-  const remembered = localStorage.getItem("vestara.case");
+  const remembered = localStorage.getItem("aletheia.case");
   const pick = body.cases.some((c) => c.name === remembered) ? remembered : body.cases[0].name;
   select.value = pick;
   await loadCase(pick);

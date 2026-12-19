@@ -33,7 +33,7 @@ index 0000000..9266b6a
 --- /dev/null
 +++ b/xv6/fcrc.c
 @@ -0,0 +1,75 @@
-+// VESTARA OS xv6 syscall (Member 1): fcrc(path, *crc)
++// ALETHEIA OS xv6 syscall (Member 1): fcrc(path, *crc)
 +//
 +// Computes the CRC32 (IEEE 802.3, reflected polynomial 0xEDB88320) of the
 +// whole file inside the kernel by reading its blocks with readi(), then
@@ -164,7 +164,7 @@ index 0000000..9058a0f
 --- /dev/null
 +++ b/xv6/vcheck.c
 @@ -0,0 +1,60 @@
-+// VESTARA OS xv6 test: vcheck FILE
++// ALETHEIA OS xv6 test: vcheck FILE
 +// Computes CRC32 in userspace and compares it with the kernel fcrc() syscall.
 +#include "types.h"
 +#include "stat.h"

@@ -42,7 +42,7 @@ def make_events(algo: str = "A") -> list[dict]:
 
 def sample_report(events: list[dict], algo: str = "A") -> dict:
     return {
-        "tool": "VESTARA OS",
+        "tool": "ALETHEIA OS",
         "generated_at": "2026-12-16T12:00:00Z",
         "case": {
             "case_id": "CASE-1",
@@ -128,7 +128,7 @@ class ReportTests(unittest.TestCase):
     def test_build_report_reads_case_database(self):
         # build_report() should fail clearly on a directory without case.db.
         with self.assertRaises(SystemExit):
-            build_report("/nonexistent/vestara-case")
+            build_report("/nonexistent/aletheia-case")
 
 
 if __name__ == "__main__":

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""VESTARA OS local workstation server (web dashboard).
+"""ALETHEIA OS local workstation server (web dashboard).
 
 Bind address defaults to 127.0.0.1. There is no external dependency and no
 authentication layer: this is a single-examiner, local-only dashboard. POST
-requests must carry the X-Vestara header, which prevents cross-site form
+requests must carry the X-Aletheia header, which prevents cross-site form
 submissions from driving the backend.
 """
 
@@ -30,13 +30,13 @@ except ImportError:  # server.py invoked from beside report.py
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 CASES_ROOT = os.path.join(ROOT, "cases")
-BIN = os.environ.get("VESTARA_BIN") or os.path.join(ROOT, "build", "vestara")
+BIN = os.environ.get("ALETHEIA_BIN") or os.path.join(ROOT, "build", "aletheia")
 
 
 def find_binary() -> str:
     if os.path.isfile(BIN) and os.access(BIN, os.X_OK):
         return BIN
-    found = shutil.which("vestara")
+    found = shutil.which("aletheia")
     return found or BIN
 
 
@@ -111,7 +111,7 @@ def run_cmd(args: list[str], timeout: int = 3600) -> dict:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "VestaraWorkstation/1.0"
+    server_version = "AletheiaWorkstation/1.0"
     cases_root = CASES_ROOT
 
     def log_message(self, fmt, *args):
@@ -140,7 +140,7 @@ class Handler(BaseHTTPRequestHandler):
         return host in ("127.0.0.1", "localhost", "::1")
 
     def _post_ok(self) -> bool:
-        if not self._host_ok() or self.headers.get("X-Vestara") != "1":
+        if not self._host_ok() or self.headers.get("X-Aletheia") != "1":
             self._json(403, {"ok": False, "error": "forbidden"})
             return False
         origin = self.headers.get("Origin")
@@ -205,7 +205,7 @@ class Handler(BaseHTTPRequestHandler):
                 extra = {}
                 if (qs.get("download") or ["0"])[0] == "1":
                     ext = "json" if fmt == "json" else "html"
-                    fn = f"vestara-{data['case']['case_id']}.{ext}"
+                    fn = f"aletheia-{data['case']['case_id']}.{ext}"
                     extra["Content-Disposition"] = f'attachment; filename="{fn}"'
                 self._send(200, body, ctype, extra)
             except (ValueError, SystemExit) as exc:
@@ -310,7 +310,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> int:
     global CASES_ROOT
-    ap = argparse.ArgumentParser(description="VESTARA OS local dashboard")
+    ap = argparse.ArgumentParser(description="ALETHEIA OS local dashboard")
     ap.add_argument("--cases-root", default=CASES_ROOT)
     ap.add_argument("--port", type=int, default=8484)
     args = ap.parse_args()
@@ -322,7 +322,7 @@ def main() -> int:
     # The dashboard has no authentication; do not expose it on the network.
     httpd = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     httpd.daemon_threads = True
-    print(f"VESTARA OS workstation on http://127.0.0.1:{args.port}  (cases: {CASES_ROOT})")
+    print(f"ALETHEIA OS workstation on http://127.0.0.1:{args.port}  (cases: {CASES_ROOT})")
     print(f"binary: {find_binary()}")
     sys.stdout.flush()
     try:

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* vestara-verify: Member 1 verification service.
+/* aletheia-verify: Member 1 verification service.
  *
  * Reads EVIDENCE requests from runtime/evidence.fifo, forks and execs one
  * verify_worker per image, reads its result from pipe P2, compares the
@@ -153,7 +153,6 @@ static int handle_request(char *line)
     const char *id = trim(f[3]);
     const char *image = trim(f[4]);
     uint64_t size = strtoull(trim(f[5]), NULL, 10);
-    const char *sha = trim(f[6]);
     const char *acq_status = trim(f[7]);
 
     if (strcmp(req_case, g_case) != 0 || strcmp(req_dir, g_case_dir) != 0) {
@@ -173,7 +172,7 @@ static int handle_request(char *line)
     if (access(image, R_OK) != 0) {
         char detail[512];
         snprintf(detail, sizeof(detail), "operational failure: image missing: %s", image);
-        audit_event("vestara-verify", "VERIFICATION_FAILED", id, detail);
+        audit_event("aletheia-verify", "VERIFICATION_FAILED", id, detail);
         printf("VERIFY|%s|failed|expected=%s|actual=||%s\n", id, ev.sha256, detail);
         return -1;
     }
@@ -221,7 +220,7 @@ static int handle_request(char *line)
         vlog("ERROR", "cannot update evidence %s", id);
         exit_code = 1;
     }
-    audit_event("vestara-verify", event, id, detail);
+    audit_event("aletheia-verify", event, id, detail);
 
     printf("VERIFY|%s|%s|expected=%s|actual=%s|blake2b=%s|bytes=%llu\n",
            id, status, ev.sha256, rc == 0 ? res.sha : "",
@@ -259,7 +258,7 @@ int main(int argc, char **argv)
             once = 1;
     }
     if (!db_path || !g_case[0] || !evidence_fifo || !custody_fifo)
-        die("usage: vestara-verify --db PATH --case ID --evidence-fifo FIFO "
+        die("usage: aletheia-verify --db PATH --case ID --evidence-fifo FIFO "
             "--custody-fifo FIFO [--algo A|B] [--once]");
     if (strcmp(g_algo, "A") != 0 && strcmp(g_algo, "B") != 0)
         die("--algo must be A or B");
@@ -286,7 +285,7 @@ int main(int argc, char **argv)
     if (fd < 0)
         die("cannot open evidence fifo %s: %s", evidence_fifo, strerror(errno));
 
-    vlog("INFO", "vestara-verify ready: case=%s fifo=%s algo=%s",
+    vlog("INFO", "aletheia-verify ready: case=%s fifo=%s algo=%s",
          g_case, evidence_fifo, g_algo);
 
     char buf[16384];
@@ -334,6 +333,8 @@ int main(int argc, char **argv)
 
     close(fd);
     db_close(&g_db);
-    vlog("INFO", "vestara-verify stopped after %d request(s)", handled);
-    return last_rc == 0 ? 0 : 1;
+    vlog("INFO", "aletheia-verify stopped after %d request(s)", handled);
+    /* A requested stop is a clean exit, whatever the last image's verdict was;
+     * only a last verification that failed or was cut short is reported (2). */
+    return last_rc == 2 ? 2 : 0;
 }

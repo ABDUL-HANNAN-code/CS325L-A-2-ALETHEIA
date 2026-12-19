@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""VESTARA OS report generator: offline HTML and JSON case reports.
+"""ALETHEIA OS report generator: offline HTML and JSON case reports.
 
 Member 1 (Abdul Sami Umer, 242757) owns the report and dashboard view.
 The report shows the case overview, verification match/mismatch with both
@@ -113,7 +113,7 @@ def build_report(case_dir: str) -> dict:
     last_checkpoint = checkpoints[-1] if checkpoints else None
 
     return {
-        "tool": "VESTARA OS",
+        "tool": "ALETHEIA OS",
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "case": case,
         "evidence": evidence,
@@ -254,7 +254,7 @@ def render_html(data: dict) -> str:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VESTARA OS report — {_e(case['case_id'])}</title>
+<title>ALETHEIA OS report — {_e(case['case_id'])}</title>
 <style>
   :root {{ --ink:#132238; --muted:#5b6b80; --line:#dbe3ec; --teal:#0f766e; --bad:#b42318; --ok:#067647; --warn:#b54708; }}
   * {{ box-sizing:border-box; }}
@@ -295,7 +295,7 @@ def render_html(data: dict) -> str:
 </head>
 <body><div class="wrap">
 <header>
-  <div><h1>VESTARA <span>OS FORENSIC REPORT</span></h1>
+  <div><h1>ALETHEIA <span>OS FORENSIC REPORT</span></h1>
   <div class="sub">Generated {_e(data['generated_at'])} · offline verifiable · chain algorithm {_e(chain.get('algo', 'A'))}</div></div>
   <div class="sub">Report for <strong>{_e(case['case_id'])}</strong></div>
 </header>
@@ -338,12 +338,12 @@ def render_html(data: dict) -> str:
 <table><thead><tr><th>Device</th><th>State</th><th>Updated</th></tr></thead>
 <tbody>{''.join(prot_rows) or '<tr><td colspan="3">No protection changes recorded</td></tr>'}</tbody></table>
 
-<footer>VESTARA OS · Case {_e(case['case_id'])} · Source directory {_e(case.get('root', ''))} · This report is generated from the case database; recompute the chain with <code>vestara custody-check</code> (or <code>chain_check</code>) to check for inconsistent links. The hash chain is not signed or externally anchored.</footer>
+<footer>ALETHEIA OS · Case {_e(case['case_id'])} · Source directory {_e(case.get('root', ''))} · This report is generated from the case database; recompute the chain with <code>aletheia custody-check</code> (or <code>chain_check</code>) to check for inconsistent links. The hash chain is not signed or externally anchored.</footer>
 </div></body></html>"""
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Generate a VESTARA OS case report")
+    ap = argparse.ArgumentParser(description="Generate a ALETHEIA OS case report")
     ap.add_argument("--case-dir", required=True)
     ap.add_argument("--format", choices=("html", "json"), default="html")
     ap.add_argument("--out")
