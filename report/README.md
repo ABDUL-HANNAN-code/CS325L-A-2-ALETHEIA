@@ -1,17 +1,20 @@
 # Final report
 
-`VESTARA-OS-Report.pdf` is the semester-project report for VESTARA OS. It
+`ALETHEIA-OS-Report.pdf` is the semester-project report for ALETHEIA OS. It
 covers:
 
-1. Project overview and target environment (Debian 13 live, VESTARA OS)
-2. System architecture: processes, IPC (P1/P2/P3, FIFOs), SQLite schema
-3. One chapter per member module (processes, threads, signals, sync, algorithms, tests)
-4. xv6 teaching-kernel add-on (`fcrc`, `protect`, `diskreads`)
-5. Extra feature: session-scoped evidence write protection (kernel patch, sysfs, GUI, experiment)
-6. M6 experiments and graphs (real measured numbers from `graphs/`)
-7. Test cases and results
-8. Compliance mapping, limitations and work split
-9. Team contributions, repository layout and references
+1. Overview and status
+2. System design
+3. Module 1: verification, reports and dashboard
+4. Module 2: chain of custody
+5. Module 3: evidence acquisition
+6. Integration
+7. Extra feature: evidence write protection
+8. Testing
+9. Member contributions
+10. Known limitations
+
+Screenshots are in `assets/` and charts come from `../graphs/`.
 
 ## Regenerate the PDF
 
@@ -20,18 +23,17 @@ The PDF is built with ReportLab (pure-Python) from the same measured CSVs in
 
 ```sh
 sudo apt-get install -y python3-reportlab   # once
-python3 report/build_report.py              # writes report/VESTARA-OS-Report.pdf
+python3 report/build_report.py              # writes report/ALETHEIA-OS-Report.pdf
 ```
 
 The generator reads `graphs/verify_results.csv`, `chain_results.csv`,
-`acquisition_results.csv` and `environment.txt` when present, so the report
-tables match the committed experiment data. The protection matrix section
-explicitly states that the live matrix is pending on a patched kernel and is
-not fabricated.
+`acquisition_results.csv`, `environment.txt` and `protection_matrix.png`, so the
+report shows the committed experiment data. `report/assets/` holds the
+screenshots.
 
 ## Honesty notes
 
-* The kernel patch is apply-checked against Linux 6.12 but was not built or
-  booted; the report states this in the extra-feature chapter.
+* Every number in the report was measured on this code. The extra feature was
+  tested in virtual machines, and the report says so.
 * The team commit ownership rule is described in `CONTRIBUTORS.md`; the
   report lists the module split as implemented.

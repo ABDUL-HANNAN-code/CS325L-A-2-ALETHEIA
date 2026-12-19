@@ -1,6 +1,6 @@
-# VESTARA OS architecture
+# ALETHEIA OS architecture
 
-VESTARA OS is a small Linux forensic workstation made of cooperating
+ALETHEIA OS is a small Linux forensic workstation made of cooperating
 processes, threads, FIFOs, pipes and an SQLite case database, plus a Qt 6
 desktop GUI, a local-only web dashboard, an xv6 teaching-kernel add-on and a
 Linux block-layer protection patch.
@@ -9,24 +9,24 @@ Linux block-layer protection patch.
 
 | Component | Source | Role |
 | :--- | :--- | :--- |
-| `vestara` | `module3-242727/src/vestara.c` | CLI orchestrator: `init`, `acquire`, `verify`, `verify-service`, `daemon`, `custody-check`, `status`, `report`, `protect`, `dashboard`, `gui` |
-| `acq_worker` | `module3-242727/src/acq_worker.c` | Acquisition worker forked/exec'd by `vestara acquire`; algorithms A and B |
+| `aletheia` | `module3-242727/src/aletheia.c` | CLI orchestrator: `init`, `acquire`, `verify`, `verify-service`, `daemon`, `custody-check`, `status`, `report`, `protect`, `dashboard`, `gui` |
+| `acq_worker` | `module3-242727/src/acq_worker.c` | Acquisition worker forked/exec'd by `aletheia acquire`; algorithms A and B |
 | `identity.c/.h` | `module3-242727/src/` | Canonical source identity, source-type detection, destination-collision checks, sysfs protection check |
 | `custodyd` | `module2-242709/src/custodyd.c` | Custody daemon: FIFO listener thread + detached checkpoint thread |
 | `chain_check` | `module2-242709/src/chain_check.c` | Standalone hash-chain verifier forked/exec'd by `custodyd` |
 | `db.c/.h` | `module2-242709/src/` | SQLite schema, case/evidence/custody/checkpoint/protection helpers, hash-chain link computation |
-| `protect_ctl` | `module2-242709/tools/protect_ctl.c` | Writes `/sys/block/<disk>/vestara_protected`, records state and audit event |
-| `vestara-verify` | `module1-242757/src/vestara_verify.c` | Verification service: reads `evidence.fifo`, forks/execs `verify_worker`, writes audit events |
+| `protect_ctl` | `module2-242709/tools/protect_ctl.c` | Writes `/sys/block/<disk>/aletheia_protected`, records state and audit event |
+| `aletheia-verify` | `module1-242757/src/aletheia_verify.c` | Verification service: reads `evidence.fifo`, forks/execs `verify_worker`, writes audit events |
 | `verify_worker` | `module1-242757/src/verify_worker.c` | Parallel digest worker (SHA-256 + BLAKE2b-256); algorithms A and B |
 | `report.py` | `module1-242757/report/report.py` | Offline JSON/HTML report generator |
 | `server.py` + `static/` | `module1-242757/dashboard/` | Local-only web dashboard (`127.0.0.1`) |
-| `vestara-gui` | `app/` | Shared Qt 6 main window with three member tabs (`vestara.pro`) |
+| `aletheia-gui` | `app/` | Shared Qt 6 main window with three member tabs (`aletheia.pro`) |
 | shared library | `common/` | Helpers, FIFO line protocol, SHA-256, BLAKE2b-256 |
 | xv6 add-on | `xv6/` | `fcrc`, `protect`, `diskreads` syscalls and `vcheck`, `ptest`, `acqstat` |
-| kernel patch | `extra-feature/kernel/vestara-protect.patch` | Linux 6.12 `vestara_protected` per-disk flag + sysfs + write/discard guards |
+| kernel patch | `extra-feature/kernel/aletheia-protect.patch` | Linux 6.12 `aletheia_protected` per-disk flag + sysfs + write/discard guards |
 
 All binaries are built into `build/`; scripts discover sibling binaries from
-the `build/` directory. `VESTARA_BIN` can override the binary used by the
+the `build/` directory. `ALETHEIA_BIN` can override the binary used by the
 dashboard.
 
 ---
@@ -35,12 +35,12 @@ dashboard.
 
 ```text
                     P1 pipe (progress + RESULT)
-  vestara acquire ───────────────────────────────► acq_worker
+  aletheia acquire ───────────────────────────────► acq_worker
        │  fork + exec                                   │
        │                                                └─ algo A (single thread) or B (ring buffer)
        │
        │  evidence.fifo (timer 600 ms)
-       ├───────────────────────────────────────────►  vestara-verify
+       ├───────────────────────────────────────────►  aletheia-verify
        │                                                │  reads EVIDENCE|... request
        │                                                │  fork + exec + P2 pipe
        │                                                └──────────────► verify_worker
@@ -49,7 +49,7 @@ dashboard.
        │
        │  custody.fifo (EVENT|actor|event|subject|detail)
        └───────────────────────────────────────────►  custodyd
-                                                        │ listener thread ── queue (16 slots)
+                                                        │ listener thread ── queue (1024 slots)
                                                         │                       │ sem_pending / sem_qspace
                                                         │ journal mutex ◄────── ┘
                                                         │
@@ -59,13 +59,13 @@ dashboard.
                                                                            └─ CHAIN|valid|... / CHAIN|broken|...
 ```
 
-`vestara-verify` and `protect_ctl` also write `EVENT|...` audit lines to
+`aletheia-verify` and `protect_ctl` also write `EVENT|...` audit lines to
 `custody.fifo`; all writers use non-blocking timed FIFO sends so a stopped
 daemon cannot hang the CLI.
 
 ### Member 1 — verification service
 
-* `vestara-verify --db PATH --case ID --evidence-fifo FIFO --custody-fifo FIFO [--algo A|B] [--once]`
+* `aletheia-verify --db PATH --case ID --evidence-fifo FIFO --custody-fifo FIFO [--algo A|B] [--once]`
 * Reads newline-terminated requests from `evidence.fifo`:
 
   ```text
@@ -91,10 +91,10 @@ daemon cannot hang the CLI.
 ### Member 2 — chain of custody and case service
 
 * `custodyd --db PATH --case ID --fifo FIFO [--interval SECONDS] [--algo A|B]`
-  (normally started via `vestara daemon`).
+  (normally started via `aletheia daemon`).
 * Listener thread (default stack) reads `EVENT|actor|event|subject|detail`
   lines from `custody.fifo`, splits/validates fields, and pushes each raw
-  line into a bounded 16-slot queue guarded by `sem_pending`, `sem_qspace`
+  line into a bounded 1024-slot queue guarded by `sem_pending`, `sem_qspace`
   and a queue mutex. Invalid lines are logged and skipped.
 * Main/journal consumer takes lines with `sem_pending`, takes the journal
   mutex and database mutex, parses fields, and calls `db_append_event()`
@@ -107,9 +107,11 @@ daemon cannot hang the CLI.
   row in `checkpoints` (`ts`, `entries`, `chain_hash`, `result` =
   `valid`/`broken`/error) and logs a summary. `sem_ck_done` synchronises
   shutdown.
-* Signals: SIGTERM/SIGINT set a stop flag; the listener drains and enqueues
-  pending FIFO lines, the main loop commits the queue, and a **final
-  checkpoint** is run/recorded before the database closes. SIGUSR1 logs the
+* Signals: SIGTERM/SIGINT set a stop flag. The listener swaps its FIFO
+  descriptor for a read-only one and unlinks the name, so new senders write to
+  the journal themselves, and reads until end-of-file (3 s limit). The main loop
+  journals the queue meanwhile, and a **final checkpoint** is recorded before
+  the database closes. No event that was already sent is lost. SIGUSR1 logs the
   current journal entry count and tail hash (read under the journal mutex).
   SIGPIPE is ignored.
 * `chain_check` recomputes every link from the first row (prev = 64 zeroes),
@@ -119,17 +121,17 @@ daemon cannot hang the CLI.
   object with `valid`, `entries`, `broken_seq`, `expected`, `found`, `tail`,
   `algo`.
 * `protect_ctl [--db PATH --case ID] <device> on|off|status` writes
-  `/sys/block/<disk>/vestara_protected` (`1`/`0`), records `protection`
+  `/sys/block/<disk>/aletheia_protected` (`1`/`0`), records `protection`
   table state and appends an audit event to `custody.fifo` when a case is
   given. On kernels without the attribute it reports that protection is
   unsupported and exits non-zero.
 
 ### Member 3 — acquisition
 
-* `vestara init <case-dir> --case-id ID --examiner NAME [--chain-algo A|B]`
+* `aletheia init <case-dir> --case-id ID --examiner NAME [--chain-algo A|B]`
   creates the directory, `case.db` and the `cases` row; a conflicting case ID
   in an existing database is rejected.
-* `vestara acquire <case-dir> <source> --id ID [--label TEXT] [--algo A|B]
+* `aletheia acquire <case-dir> <source> --id ID [--label TEXT] [--algo A|B]
   [--allow-unprotected] [--no-verify]`:
   * Resolves the source to its canonical real path (identity is recorded in
     `source_identity` and the journal detail).
@@ -137,7 +139,7 @@ daemon cannot hang the CLI.
     sources, existing destinations/partials, and any case where the
     destination resolves to the same file as the source (same inode), even
     through symlinks or hard links.
-  * For block devices, reads `/sys/block/<disk>/vestara_protected`: if the
+  * For block devices, reads `/sys/block/<disk>/aletheia_protected`: if the
     attribute is missing or `0`, acquisition refuses before opening the
     device (fail closed) unless `--allow-unprotected` is given (tests only).
   * Creates FIFOs if needed, forks and execs `acq_worker --source PATH --dest
@@ -149,7 +151,7 @@ daemon cannot hang the CLI.
     writes `EVIDENCE_ACQUIRED` / `ACQUISITION_PARTIAL` /
     `ACQUISITION_FAILED` to `custody.fifo`.
   * On success prints `ACQUIRED|<id>|<sha256>|<bytes>|<dest>` and sends the
-    evidence request on `evidence.fifo` so a listening `vestara-verify` can
+    evidence request on `evidence.fifo` so a listening `aletheia-verify` can
     verify it. On interrupt it prints `ACQUIRE-PARTIAL|...`, keeps the file
     named `*.partial`, and exits 2. A failed acquisition leaves no complete
     image.
@@ -176,7 +178,7 @@ daemon cannot hang the CLI.
 | Process | Thread | Stack | Notes |
 | :--- | :--- | :--- | :--- |
 | `verify_worker` | SHA-256 worker, BLAKE2b worker (B) or sequential worker (A) | 512 KiB each (`pthread_attr_setstacksize`) | joined by main; `sem_done` counts finished threads; result struct guarded by mutex |
-| `custodyd` | listener thread | default | reads FIFO, pushes to bounded queue (16 slots) |
+| `custodyd` | listener thread | default | reads FIFO, pushes to bounded queue (1024 slots) |
 | `custodyd` | checkpoint thread | 256 KiB, **detached** | periodic `chain_check` fork/exec; `sem_ck_done` signals completion |
 | `acq_worker` | reader thread (B) | 1 MiB (`pthread_attr_setstacksize`) | fills 4 × 1 MiB ring slots; writer is main thread |
 
@@ -198,13 +200,14 @@ the handler.
 
 | Process | Signal | Action |
 | :--- | :--- | :--- |
-| `vestara acquire` | SIGINT / SIGTERM | forwards SIGTERM to `acq_worker`; worker finalises `.partial`; parent records `partial` |
-| `vestara` | SIGCHLD | reaps worker, stores status (`waitpid(..., WNOHANG)`) |
-| `vestara` | SIGPIPE | ignored |
-| `vestara-verify` | SIGINT / SIGTERM | forwards SIGTERM to `verify_worker`; records `failed` + `VERIFICATION_FAILED` (`operational failure: interrupted`), never `mismatch` |
-| `vestara-verify` | SIGPIPE | ignored; FIFO errors are logged/returned |
+| `aletheia acquire` | SIGINT / SIGTERM | forwards SIGTERM to `acq_worker`; worker finalises `.partial`; parent records `partial` |
+| `aletheia` | SIGCHLD | reaps worker, stores status (`waitpid(..., WNOHANG)`) |
+| `aletheia` | SIGPIPE | ignored |
+| `aletheia-verify` | SIGINT / SIGTERM | forwards SIGTERM to `verify_worker`; records `failed` + `VERIFICATION_FAILED` (`operational failure: interrupted`), never `mismatch` |
+| `aletheia-verify` | SIGPIPE | ignored; FIFO errors are logged/returned |
 | `verify_worker` | SIGINT / SIGTERM | flushes pipe result, exits non-zero |
-| `custodyd` | SIGTERM / SIGINT | stops listener, drains queued events, commits, runs final checkpoint, closes DB |
+| `custodyd` | SIGTERM / SIGINT | closes the FIFO to new senders, journals everything already sent, runs final checkpoint, closes DB |
+| `aletheia-gui` | SIGINT / SIGTERM / SIGHUP | handler writes a byte to a socket; the event loop stops a running command (`.partial` kept), then `aletheia-verify`, then `custodyd`, and exits 0 |
 | `custodyd` | SIGUSR1 | logs journal entry count and tail hash |
 | `custodyd` | SIGPIPE | ignored |
 | `acq_worker` | SIGINT / SIGTERM | stops copy, fsyncs/closes, renames output to `.partial`, emits `RESULT|PARTIAL` |
@@ -233,7 +236,7 @@ shown as tampering.
 
 ## GUI and dashboard (M7)
 
-The shared Qt 6 application (`app/vestara.pro`, `app/mainwindow.*`) has a
+The shared Qt 6 application (`app/aletheia.pro`, `app/mainwindow.*`) has a
 case selector and three tabs:
 
 1. **Verification & Reports (Member 1):** evidence overview counts,
@@ -249,17 +252,17 @@ case selector and three tabs:
 `app/main.cpp --selftest` builds the window, pumps events briefly and exits
 (used for headless smoke testing with `QT_QPA_PLATFORM=offscreen`).
 
-The web dashboard (`vestara dashboard --cases-root DIR [--port PORT]`,
+The web dashboard (`aletheia dashboard --cases-root DIR [--port PORT]`,
 default 8484) is a Python standard-library `ThreadingHTTPServer` bound only
 to `127.0.0.1`; `--bind` is rejected. POST endpoints require the
-`X-Vestara: 1` header plus a local `Host` header (and same-origin `Origin`
+`X-Aletheia: 1` header plus a local `Host` header (and same-origin `Origin`
 when present), which blocks cross-site form posts; case names are resolved
 against the cases root and path traversal is rejected. GET endpoints:
 `/api/cases`, `/api/case`, `/api/progress`, `/api/report`; POST endpoints:
 `/api/acquire`, `/api/verify`, `/api/check`, `/api/protect`, `/api/daemon`.
 The static UI polls these endpoints.
 
-The offline report (`vestara report`, `report/report.py`) reads SQLite
+The offline report (`aletheia report`, `report/report.py`) reads SQLite
 directly, recomputes the chain using the case algorithm, and renders JSON
 or self-contained HTML with summary, evidence match/mismatch, timeline,
 checkpoints and protection history. It does not require the services to be
@@ -281,18 +284,21 @@ running.
 
 ## Extra feature: block-layer write protection
 
-`extra-feature/kernel/vestara-protect.patch` targets Linux 6.12
+`extra-feature/kernel/aletheia-protect.patch` targets Linux 6.12
 (Debian 13/trixie):
 
-* `struct gendisk` gains `bool vestara_protected`.
-* `block/genhd.c` exports RW sysfs attribute `vestara_protected` (also
-  propagated to partitions by checking the whole disk's flag).
-* `block/fops.c` refuses write-open (`-EROFS`), `write_iter` and `fallocate`
-  while protected.
-* `block/ioctl.c` refuses discard/zeroout/zone-reset ioctls while protected.
-* `protect_ctl` writes `1`/`0` to `/sys/block/<disk>/vestara_protected`,
+* `struct gendisk` gains `bool aletheia_protected`; partitions share the
+  structure, so they are covered.
+* `block/genhd.c` exports the RW sysfs attribute and logs every change.
+* `block/bdev.c`: `bdev_open()` refuses write opens with `-EROFS`.
+* `block/blk-core.c`: `submit_bio_noacct()` ends any other write request with
+  an I/O error. File systems, write-back, `mmap` and stacked devices all pass
+  through here, so writes set up before protection are stopped too.
+* `block/fops.c` and `block/ioctl.c` give an early `-EROFS` for `write_iter`,
+  `fallocate`, discard, secure erase, zero-out and zone commands.
+* `protect_ctl` writes `1`/`0` to `/sys/block/<disk>/aletheia_protected`,
   records the state in `protection` and emits an audit event; the GUI and
-  dashboard expose Protect/Unprotect. `vestara acquire` checks the flag on
+  dashboard expose Protect/Unprotect. `aletheia acquire` checks the flag on
   block-device sources and fails closed if missing/0.
 
 The patch is a software guard, not a hardware write blocker. See

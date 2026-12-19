@@ -5,7 +5,7 @@
 | Area | Files |
 | :--- | :--- |
 | Verification worker | `module1-242757/src/verify_worker.c` |
-| Verification service | `module1-242757/src/vestara_verify.c` |
+| Verification service | `module1-242757/src/aletheia_verify.c` |
 | Report generator | `module1-242757/report/report.py` |
 | Web dashboard | `module1-242757/dashboard/server.py`, `dashboard/static/*` |
 | Unit tests | `module1-242757/tests/test_report.py`, `test_server.py` |
@@ -58,7 +58,7 @@ CSRF-hardened dashboard, protection state in report/dashboard/timeline.
    (Use normal `git push`; never force-push or rewrite history. If you split
    work over several days, make several real commits then.)
 
-4. Optional: run `build/vestara dashboard` and `build/vestara-gui` on your
+4. Optional: run `build/aletheia dashboard` and `build/aletheia-gui` on your
    desktop and attach a screenshot or notes to your module README/commit if
    your instructor expects demo evidence.
 
@@ -71,7 +71,7 @@ CSRF-hardened dashboard, protection state in report/dashboard/timeline.
 * Integration sections for verification service/CLI, mismatch detection,
   interrupted verification, reports and dashboard API pass.
 * xv6 QEMU: `vcheck README` and `vcheck cat` print `vcheck: PASS`.
-* GUI `--selftest` prints `VESTARA-GUI-SELFTEST OK`.
+* GUI `--selftest` prints `ALETHEIA-GUI-SELFTEST OK`.
 
 Questions to confirm with the group: final group number for the repo name
-`CS325L-A-<Gxx>-VESTARA`, and tag `final-submission` after all members commit.
+`CS325L-A-<Gxx>-ALETHEIA`, and tag `final-submission` after all members commit.

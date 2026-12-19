@@ -1,6 +1,6 @@
 # Handoff notes for the team
 
-VESTARA OS is implemented and tested in this working tree. The integration
+ALETHEIA OS is implemented and tested in this working tree. The integration
 commits were made by Muhammad Ahmed (Member 3, 242727) because that is the
 only identity available in this environment; no other member's author
 identity or commit date was fabricated.
@@ -11,7 +11,7 @@ Course rules still require:
   account** in small logical commits over the project weeks.
 * No force-push, history rewrite, repository deletion, or fake author/date.
 * Tag the final commit `final-submission`; the submission zip must contain
-  `.git/`; submit hash + repo link + `report/VESTARA-OS-Report.pdf`.
+  `.git/`; submit hash + repo link + `report/ALETHEIA-OS-Report.pdf`.
 
 ## What each member still needs to do under their own account
 
@@ -32,10 +32,10 @@ create empty/no-op commits or change author dates.
 
 * `common/` shared helpers/protocol/hashes, `Makefile`, `.gitignore`,
   `.github/workflows/ci.yml`.
-* `app/` shared Qt 6 application (`vestara.pro`) with the three tabs.
+* `app/` shared Qt 6 application (`aletheia.pro`) with the three tabs.
 * `xv6/` pristine `mit-pdos/xv6-public` + add-on; `patches/` all four patches.
 * `tests/` integration/identity/xv6 runners; `graphs/` real experiment data;
-  `report/VESTARA-OS-Report.pdf`; `docs/` architecture, protocol,
+  `report/ALETHEIA-OS-Report.pdf`; `docs/` architecture, protocol,
   experiments, test cases, compliance, submission checklist.
 
 See `docs/submission-checklist.md` for the final team sequence (group number,

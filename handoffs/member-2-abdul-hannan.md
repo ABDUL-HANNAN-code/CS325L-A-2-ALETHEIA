@@ -10,16 +10,16 @@
 | Protection control | `module2-242709/tools/protect_ctl.c` |
 | GUI custody/protection tab | `app/custodytab.cpp/.h` (shared Qt app) |
 | xv6 syscall | `xv6/protect.c`, `xv6/ptest.c`, hooks in `xv6/sysfile.c`/`fs.c` (patch: `patches/member2.patch`) |
-| Kernel protection patch | `extra-feature/kernel/vestara-protect.patch`, `extra-feature/live-build/`, `extra-feature/experiment/` |
+| Kernel protection patch | `extra-feature/kernel/aletheia-protect.patch`, `extra-feature/live-build/`, `extra-feature/experiment/` |
 
 Implemented requirements: SQLite WAL/synchronous=FULL schema
 (`cases`, `evidence`, `custody`, `checkpoints`, `protection`); `custody.fifo`
-events from `vestara`/`vestara-verify`/`protect_ctl`; listener thread +
+events from `aletheia`/`aletheia-verify`/`protect_ctl`; listener thread +
 detached 256 KiB checkpoint thread; `chain_check` fork/exec + waitpid with
 pipe P3; `sem_pending`/`sem_qspace` + queue/database mutexes; SIGTERM drains
 queue and writes final checkpoint; SIGUSR1 logs journal tail/entries; SIGPIPE
 ignored; SHA-256 (A) vs BLAKE2b-256 (B) chain links; `protect_ctl` sysfs
-`/sys/block/<disk>/vestara_protected` + DB + audit events; Linux 6.12
+`/sys/block/<disk>/aletheia_protected` + DB + audit events; Linux 6.12
 block-layer patch.
 
 ## What to do from your account
@@ -59,22 +59,19 @@ block-layer patch.
 
    (Normal push only; never force-push or rewrite history.)
 
-4. **Target-kernel validation (important for the extra feature):** the
-   Linux 6.12 patch was `git apply --check` verified and the scripts were
-   syntax/compile checked, but the kernel was **not built or booted** in the
-   development environment. On a Debian 13 machine with `live-build` and
-   kernel build dependencies, build the patched kernel/live image
-   (`extra-feature/live-build/README.md`), boot it, and run:
+4. **Review the extra feature and the 19 December fixes.** The patched kernel
+   has been built and booted in QEMU, and the experiment has been measured.
+   Muhammad Ahmed's working copy also changes your files: `custodyd.c` (no event
+   lost at SIGTERM, one daemon per case), `db.c` (reference BLAKE2b digest kept),
+   `app/custodytab.*` and the kernel patch. Read these changes, run them
+   yourself, and be ready to explain them in the viva:
 
    ```sh
-   sudo ./extra-feature/experiment/protection_test.sh graphs/protection_experiment.csv
-   python3 graphs/experiment.py --only-protection
+   bash extra-feature/vm/build-kernel.sh linux-6.12
+   make vm-test KERNEL=linux-6.12/arch/x86/boot/bzImage
    ```
 
-   Commit the resulting `graphs/protection_experiment.csv` and
-   `graphs/protection_matrix.png` from your account with a note of the
-   kernel version and machine. If you cannot boot it, keep the honest
-   "not run" note in the READMEs/report.
+   Commit what you have reviewed from your own account.
 
 5. If you change `common/`, `xv6/` shared files or `Makefile`, coordinate
    with the other members first.
@@ -91,4 +88,4 @@ block-layer patch.
 * `patches/member2.patch` applied to pristine xv6 and passed QEMU earlier.
 
 Questions to confirm with the group: final group number for the repo name
-`CS325L-A-<Gxx>-VESTARA`, and tag `final-submission` after all members commit.
+`CS325L-A-<Gxx>-ALETHEIA`, and tag `final-submission` after all members commit.

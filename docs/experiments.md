@@ -69,7 +69,7 @@ BLAKE2b-256 is ~1.3× faster than SHA-256 in this implementation. Raw:
 
 ## 3. Acquisition time vs source size
 
-Commands timed: `build/vestara acquire <case> <source> --id ... --algo A|B
+Commands timed: `build/aletheia acquire <case> <source> --id ... --algo A|B
 --no-verify`. A custody daemon is running during the experiment so the
 custody FIFO has a reader; otherwise each acquire would add a 400 ms FIFO
 connect timeout and mask the acquisition cost. Algorithm **A** is a
@@ -92,21 +92,21 @@ experiment reports this honestly rather than over-claiming. Raw:
 
 ## 4. Extra-feature protection matrix
 
-`extra-feature/experiment/protection_test.sh` exercises `write()`,
-`dd`, `mkfs.ext4` and `BLKDISCARD` on a scratch loop device with
-`vestara_protected` set to 0 and 1, and writes eight rows to a CSV
-(`attempt,protection,result,detail`). `python3 graphs/experiment.py
---only-protection` renders `graphs/protection_matrix.png` only when that CSV
-exists and is complete.
+`extra-feature/experiment/protection_test.sh` tries `write()`, `dd`,
+`mkfs.ext4` and `BLKDISCARD` on a scratch loop device with
+`aletheia_protected` set to 0 and 1. "Blocked" means that the program failed
+**and** the SHA-256 of the raw data did not change. Measured on Linux
+6.12.0-aletheia in QEMU/KVM on 19 December 2026:
 
-The CSV/png are **not committed yet** because the development environment
-does not boot the patched Linux 6.12 kernel (see `extra-feature/README.md`).
-Run, on the patched live system:
+| Attempt | Unprotected | Protected |
+| :--- | :--- | :--- |
+| `write()` | permitted | blocked, `EROFS` |
+| `dd` | permitted | blocked, `EROFS` |
+| `mkfs.ext4` | permitted | blocked, `EROFS` |
+| `BLKDISCARD` | permitted | blocked, `EROFS` |
 
-```sh
-sudo ./extra-feature/experiment/protection_test.sh graphs/protection_experiment.csv
-python3 graphs/experiment.py --only-protection
-```
+Raw: `graphs/protection_experiment.csv`; chart: `graphs/protection_matrix.png`.
+Repeat with `make vm-test KERNEL=linux-6.12/arch/x86/boot/bzImage`.
 
 ## Reproducing
 

@@ -6,7 +6,7 @@ the GitHub accounts, or the target Debian 13 / patched-kernel machine.
 ## A. Done in this working tree
 
 * All three modules implemented and built with the root `Makefile`.
-* Shared Qt 6 app in `app/vestara.pro`; headless selftest passes.
+* Shared Qt 6 app in `app/aletheia.pro`; headless selftest passes.
 * Local-only web dashboard and offline HTML/JSON report generator.
 * `xv6/` = pristine `mit-pdos/xv6-public` + `fcrc`, `protect`, `diskreads`
   and tests (`vcheck`, `ptest`, `acqstat`); QEMU tests pass.
@@ -15,7 +15,7 @@ the GitHub accounts, or the target Debian 13 / patched-kernel machine.
 * `extra-feature/` kernel patch (Linux 6.12), `protect_ctl` integration,
   protection experiment scripts, Debian 13 live-build scripts.
 * Real M6 experiment data/plots in `graphs/`.
-* Final report PDF in `report/VESTARA-OS-Report.pdf`.
+* Final report PDF in `report/ALETHEIA-OS-Report.pdf`.
 * Automated tests pass: `make test`, `make xv6-test`; GUI selftest OK.
 * Documentation: `README.md`, `docs/*`, module READMEs, `handoffs/*`.
 
@@ -30,12 +30,12 @@ the GitHub accounts, or the target Debian 13 / patched-kernel machine.
    `handoffs/member-2-abdul-hannan.md`.
 
 3. **Group number and repository name.** The required name is
-   `CS325L-A-<group no>-VESTARA`. Determine the group number, rename the
+   `CS325L-A-<group no>-ALETHEIA`. Determine the group number, rename the
    GitHub repository (Settings → Rename) and optionally the local folder.
    Update the remote URL if the repo is renamed:
 
    ```sh
-   git remote set-url origin https://github.com/<owner>/CS325L-A-<Gxx>-VESTARA.git
+   git remote set-url origin https://github.com/<owner>/CS325L-A-<Gxx>-ALETHEIA.git
    ```
 
    No repository rename/push has been done here.
@@ -55,14 +55,14 @@ the GitHub accounts, or the target Debian 13 / patched-kernel machine.
    ```sh
    make test
    make xv6-test
-   make gui && QT_QPA_PLATFORM=offscreen ./build/vestara-gui --selftest
+   make gui && QT_QPA_PLATFORM=offscreen ./build/aletheia-gui --selftest
    git status --short          # should be clean except ignored outputs
    ```
 
 7. **Tag the final submission commit and push the tag**:
 
    ```sh
-   git tag -a final-submission -m "VESTARA OS final submission"
+   git tag -a final-submission -m "ALETHEIA OS final submission"
    git push origin final-submission
    ```
 
@@ -70,7 +70,7 @@ the GitHub accounts, or the target Debian 13 / patched-kernel machine.
 
    ```sh
    # from the parent directory of the repo
-   zip -r CS325L-A-<Gxx>-VESTARA.zip CS325L-A-<Gxx>-VESTARA \
+   zip -r CS325L-A-<Gxx>-ALETHEIA.zip CS325L-A-<Gxx>-ALETHEIA \
        -x '*/build/*' -x '*/xv6/*.o' -x '*/xv6/*.d' -x '*/xv6/*.img' \
        -x '*/xv6/*.asm' -x '*/xv6/*.sym' -x '*/xv6/_*' -x '*/xv6/kernel' \
        -x '*/xv6/bootblock' -x '*/xv6/entryother' -x '*/xv6/initcode' \
@@ -82,32 +82,26 @@ the GitHub accounts, or the target Debian 13 / patched-kernel machine.
 
 9. **Submit** the final commit hash (`git rev-parse HEAD` / tag
    `final-submission`), the repository link, and
-   `report/VESTARA-OS-Report.pdf`.
+   `report/ALETHEIA-OS-Report.pdf`.
 
-## C. Target-machine validations still pending
+## C. Validations on the patched kernel
 
-These need a Debian 13 (trixie) machine or the patched Linux 6.12 kernel;
-they could not be run in the development WSL2 environment.
+Done on 19 December 2026 in QEMU/KVM (logs in `extra-feature/results/`):
 
-1. **Build and boot the patched kernel / live image** using
-   `extra-feature/live-build/build-kernel.sh` and `build-live.sh` (see
-   `extra-feature/live-build/README.md`).
+1. The patched kernel builds and boots; the protection matrix, the bypass tests
+   and the block-device workflow pass. Repeat with
+   `make vm-test KERNEL=linux-6.12/arch/x86/boot/bzImage`.
 
-2. **Run the protection matrix** on the live system:
+   The live ISO was built with `build-live.sh` and passed `test-live.sh`. It is
+   not in the repository (see `.gitignore`); show it in the demo.
 
-   ```sh
-   sudo ./extra-feature/experiment/protection_test.sh graphs/protection_experiment.csv
-   python3 graphs/experiment.py --only-protection
-   ```
+Still worth doing before the demo:
 
-   Commit the resulting `graphs/protection_experiment.csv` and
-   `graphs/protection_matrix.png`, and add a screenshot/photo to the report
-   appendix if the instructor requires live evidence.
+2. **Try it on a spare physical disk or USB stick** that holds nothing
+   important. Never point a test at real evidence.
 
-3. **Live block-device test** on a scratch loop device: protect on →
-   `dd`/write rejected (`EROFS`) → `vestara acquire` succeeds and records
-   protection state → protect off → writes permitted. Never point the test
-   at a real evidence disk.
+3. **Have each member run the tests** on their own computer, so that everyone
+   can explain them.
 
 4. **Interactive GUI check** on a desktop: open a case, confirm the three
    tabs (Member 1 overview/match-mismatch/timeline/report download; Member 2
@@ -117,8 +111,8 @@ they could not be run in the development WSL2 environment.
 
 ## D. Notes on honesty of claims
 
-* Do not claim the kernel patch or live image was booted until step C1–C3
-  has actually been run.
+* The kernel was tested in virtual machines, not on physical evidence disks;
+  say so if asked.
 * Do not fabricate commits for Members 1 and 2 or back-date commits; the
   course checks GitHub contributor history.
 * Software write protection is not a hardware write blocker; state this in

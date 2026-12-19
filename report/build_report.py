@@ -1,940 +1,860 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Build report/VESTARA-OS-Report.pdf from repository data.
+"""Build report/ALETHEIA-OS-Report.pdf from the repository.
 
-Usage:
-    python3 report/build_report.py [--out report/VESTARA-OS-Report.pdf]
+    python3 report/build_report.py [--out FILE]
+    python3 report/build_report.py --diagram FILE     # architecture diagram only
 
-Requires ReportLab (apt: python3-reportlab).  The experiment tables and
-charts are read from graphs/ so the report always matches the measured CSVs.
+Needs ReportLab (apt: python3-reportlab). Result tables are computed from the
+CSV files in graphs/, so the report always matches the measured data.
 """
-
 from __future__ import annotations
 
 import argparse
 import csv
-import platform
 import statistics
-import sys
 from pathlib import Path
 
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT, TA_RIGHT
+from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import cm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen import canvas as pdfcanvas
 from reportlab.platypus import (
-    Image,
-    KeepTogether,
-    PageBreak,
-    Paragraph,
-    SimpleDocTemplate,
-    Spacer,
-    Table,
-    TableStyle,
+    BaseDocTemplate, CondPageBreak, Flowable, Frame, Image, KeepTogether,
+    NextPageTemplate, PageBreak, PageTemplate, Paragraph, Preformatted,
+    Spacer, Table, TableStyle,
 )
+from reportlab.platypus.tableofcontents import TableOfContents
 
 ROOT = Path(__file__).resolve().parents[1]
 GRAPHS = ROOT / "graphs"
+ASSETS = ROOT / "report" / "assets"
+W = 17.0 * cm
 
-INK = colors.HexColor("#1f2937")
-MUTED = colors.HexColor("#4b5563")
-TEAL = colors.HexColor("#0f766e")
-TEAL_DARK = colors.HexColor("#115e59")
-LIGHT = colors.HexColor("#f0f7f6")
-LINE = colors.HexColor("#cbd5e1")
-WARN_BG = colors.HexColor("#fff7ed")
-WARN = colors.HexColor("#9a3412")
+INK = colors.HexColor("#1b2430")
+MUTED = colors.HexColor("#5a6675")
+LINE = colors.HexColor("#cfd7e0")
+PALE = colors.HexColor("#f4f6f9")
+NAVY = colors.HexColor("#12233a")
+AMBER, AMBER_BG = colors.HexColor("#a15c00"), colors.HexColor("#fff6e6")
+# One colour per member, used for every box, heading rule and table header.
+M1, M1_BG = colors.HexColor("#2b6ca3"), colors.HexColor("#e4eef8")
+M2, M2_BG = colors.HexColor("#2f7d32"), colors.HexColor("#e6f2e1")
+M3, M3_BG = colors.HexColor("#b85f00"), colors.HexColor("#fbeedd")
 
-FONT = "Helvetica"
-FONT_B = "Helvetica-Bold"
-FONT_M = "Courier"
-
-REGISTERED = False
-
-
-def register_fonts() -> None:
-    global FONT, FONT_B, FONT_M, REGISTERED
-    if REGISTERED:
-        return
-    base = Path("/usr/share/fonts/truetype/dejavu")
-    candidates = {
-        "VestaraSans": base / "DejaVuSans.ttf",
-        "VestaraSans-Bold": base / "DejaVuSans-Bold.ttf",
-        "VestaraSans-Oblique": base / "DejaVuSans-Oblique.ttf",
-        "VestaraMono": base / "DejaVuSansMono.ttf",
-    }
-    try:
-        for name, path in candidates.items():
-            if not path.exists():
-                raise FileNotFoundError(path)
-            pdfmetrics.registerFont(TTFont(name, str(path)))
-        FONT = "VestaraSans"
-        FONT_B = "VestaraSans-Bold"
-        FONT_M = "VestaraMono"
-    except Exception:
-        FONT, FONT_B, FONT_M = "Helvetica", "Helvetica-Bold", "Courier"
-    REGISTERED = True
+F, FB, FI, FM = "Helvetica", "Helvetica-Bold", "Helvetica-Oblique", "Courier"
 
 
-def styles() -> dict[str, ParagraphStyle]:
-    register_fonts()
-    ss = getSampleStyleSheet()
-    out = {
-        "body": ParagraphStyle(
-            "body", parent=ss["BodyText"], fontName=FONT, fontSize=9.2,
-            leading=13.2, alignment=TA_JUSTIFY, textColor=INK, spaceAfter=5,
-        ),
-        "h1": ParagraphStyle(
-            "h1", parent=ss["Heading1"], fontName=FONT_B, fontSize=16,
-            leading=20, textColor=TEAL_DARK, spaceBefore=2, spaceAfter=8,
-        ),
-        "h2": ParagraphStyle(
-            "h2", parent=ss["Heading2"], fontName=FONT_B, fontSize=11.5,
-            leading=15, textColor=TEAL_DARK, spaceBefore=9, spaceAfter=4,
-        ),
-        "title": ParagraphStyle(
-            "title", parent=ss["Title"], fontName=FONT_B, fontSize=27,
-            leading=33, textColor=TEAL_DARK, alignment=TA_CENTER, spaceAfter=6,
-        ),
-        "subtitle": ParagraphStyle(
-            "subtitle", parent=ss["Normal"], fontName=FONT, fontSize=12.5,
-            leading=17, textColor=MUTED, alignment=TA_CENTER,
-        ),
-        "small": ParagraphStyle(
-            "small", parent=ss["Normal"], fontName=FONT, fontSize=8,
-            leading=11, textColor=MUTED,
-        ),
-        "caption": ParagraphStyle(
-            "caption", parent=ss["Normal"], fontName=FONT, fontSize=8,
-            leading=11, textColor=MUTED, alignment=TA_CENTER, spaceBefore=2,
-            spaceAfter=7,
-        ),
-        "cell": ParagraphStyle(
-            "cell", parent=ss["Normal"], fontName=FONT, fontSize=8,
-            leading=10.4, textColor=INK,
-        ),
-        "cellb": ParagraphStyle(
-            "cellb", parent=ss["Normal"], fontName=FONT_B, fontSize=8,
-            leading=10.4, textColor=colors.white,
-        ),
-        "code": ParagraphStyle(
-            "code", parent=ss["Code"], fontName=FONT_M, fontSize=7.5,
-            leading=10.2, textColor=INK, backColor=colors.HexColor("#f8fafc"),
-            borderColor=LINE, borderWidth=0.4, borderPadding=5,
-            leftIndent=2, rightIndent=2, spaceBefore=3, spaceAfter=7,
-        ),
-        "bul": ParagraphStyle(
-            "bul", parent=ss["BodyText"], fontName=FONT, fontSize=9.2,
-            leading=13, textColor=INK, leftIndent=12, bulletIndent=2,
-            spaceAfter=2.5, alignment=TA_LEFT,
-        ),
-    }
-    return out
-
-
-def P(text: str, st: dict, style: str = "body") -> Paragraph:
-    return Paragraph(text, st[style])
-
-
-def bullets(items: list[str], st: dict) -> list[Paragraph]:
-    return [Paragraph(t, st["bul"], bulletText="\u2022") for t in items]
-
-
-def table(
-    header: list[str],
-    rows: list[list[str]],
-    widths: list[float],
-    st: dict,
-    zebra: bool = True,
-    align_right: set[int] | None = None,
-) -> Table:
-    align_right = align_right or set()
-    data = [[P(h, st, "cellb") for h in header]]
-    for r in rows:
-        cells = []
-        for i, c in enumerate(r):
-            style = ParagraphStyle(
-                f"c{i}", parent=st["cell"],
-                alignment=TA_RIGHT if i in align_right else TA_LEFT,
-            )
-            cells.append(Paragraph(str(c), style))
-        data.append(cells)
-    t = Table(data, colWidths=widths, repeatRows=1, hAlign="LEFT")
-    cmds = [
-        ("BACKGROUND", (0, 0), (-1, 0), TEAL),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("GRID", (0, 0), (-1, -1), 0.4, LINE),
-        ("LEFTPADDING", (0, 0), (-1, -1), 4),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-        ("TOPPADDING", (0, 0), (-1, -1), 3),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+def fonts() -> None:
+    global F, FB, FI, FM
+    sets = [
+        ("/mnt/c/Windows/Fonts", "segoeui.ttf", "segoeuib.ttf", "segoeuii.ttf", "consola.ttf"),
+        ("/usr/share/fonts/truetype/dejavu", "DejaVuSans.ttf", "DejaVuSans-Bold.ttf",
+         "DejaVuSans.ttf", "DejaVuSansMono.ttf"),
     ]
-    if zebra:
-        for i in range(1, len(data)):
-            if i % 2 == 0:
-                cmds.append(("BACKGROUND", (0, i), (-1, i), LIGHT))
-    t.setStyle(TableStyle(cmds))
-    return t
+    for base, *names in sets:
+        paths = [Path(base) / n for n in names]
+        if all(p.exists() for p in paths):
+            for alias, p in zip(("Body", "BodyB", "BodyI", "Mono"), paths):
+                pdfmetrics.registerFont(TTFont(alias, str(p)))
+            pdfmetrics.registerFontFamily("Body", normal="Body", bold="BodyB",
+                                          italic="BodyI", boldItalic="BodyB")
+            F, FB, FI, FM = "Body", "BodyB", "BodyI", "Mono"
+            return
 
 
-def note_box(text: str, st: dict, color: str = "warn") -> Table:
-    bg = WARN_BG if color == "warn" else LIGHT
-    border = WARN if color == "warn" else TEAL
-    p = ParagraphStyle("box", parent=st["body"], fontSize=8.6, leading=12,
-                       alignment=TA_LEFT, spaceAfter=0)
-    t = Table([[Paragraph(text, p)]], colWidths=[16.6 * cm], hAlign="LEFT")
+S: dict[str, ParagraphStyle] = {}
+
+
+def styles() -> None:
+    def add(name, **k):
+        k.setdefault("fontName", F)
+        k.setdefault("textColor", INK)
+        S[name] = ParagraphStyle(name, **k)
+    add("body", fontSize=10, leading=14.6, spaceAfter=7)
+    add("h1", fontName=FB, fontSize=19, leading=24, spaceAfter=10, textColor=NAVY)
+    add("h2", fontName=FB, fontSize=12.5, leading=16, spaceBefore=11, spaceAfter=5, textColor=NAVY, keepWithNext=1)
+    add("bul", fontSize=10, leading=14.2, leftIndent=13, bulletIndent=2, spaceAfter=3.5)
+    add("cell", fontSize=8.7, leading=11.6)
+    add("cellr", fontSize=8.7, leading=11.6, alignment=TA_RIGHT)
+    add("headr", fontName=FB, fontSize=8.7, leading=11.6, textColor=colors.white, alignment=TA_RIGHT)
+    add("head", fontName=FB, fontSize=8.7, leading=11.6, textColor=colors.white)
+    add("cap", fontSize=8.5, leading=11.5, textColor=MUTED, spaceBefore=4, spaceAfter=10)
+    add("code", fontName=FM, fontSize=8, leading=10.8)
+    add("note", fontSize=9.4, leading=13.2)
+    add("toc1", fontSize=10, leading=16)
+    add("toc2", fontSize=8.8, leading=11.8, leftIndent=18, textColor=MUTED)
+
+
+def c(text: str) -> str:
+    return f'<font name="{FM}" size="90%">{text}</font>'.replace(' size="90%"', "")
+
+
+def P(t, s="body"):
+    return Paragraph(t, S[s])
+
+
+def bullets(items):
+    return [Paragraph(t, S["bul"], bulletText="•") for t in items]
+
+
+class Heading(Paragraph):
+    def __init__(self, text, level, color=None):
+        super().__init__(text, S["h1" if level == 0 else "h2"])
+        self.toc, self.level, self.rule = text, level, color
+
+    def draw(self):
+        if self.rule:
+            self.canv.setFillColor(self.rule)
+            self.canv.rect(-12, 4, 4, self.height - 6, stroke=0, fill=1)
+        super().draw()
+
+
+def H1(t, color=None):
+    return Heading(t, 0, color)
+
+
+def H2(t):
+    return Heading(t, 1)
+
+
+def table(head, rows, widths, color=NAVY, right=()):
+    tot = sum(widths)
+    widths = [w * W / tot for w in widths]
+    data = [[P(h, "headr" if i in right else "head") for i, h in enumerate(head)]]
+    for r in rows:
+        data.append([P(str(x), "cellr" if i in right else "cell") for i, x in enumerate(r)])
+    t = Table(data, colWidths=widths, repeatRows=1, hAlign="LEFT")
     t.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), bg),
-        ("BOX", (0, 0), (-1, -1), 0.6, border),
-        ("LEFTPADDING", (0, 0), (-1, -1), 7),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 7),
-        ("TOPPADDING", (0, 0), (-1, -1), 5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("BACKGROUND", (0, 0), (-1, 0), color),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.4, LINE),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4.5),
     ]))
     return t
 
 
-def fmt(v: float, digits: int) -> str:
-    return f"{v:.{digits}f}"
+def boxed(flow, bg, border):
+    t = Table([[flow]], colWidths=[W], hAlign="LEFT")
+    t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), bg), ("LINEBEFORE", (0, 0), (0, -1), 2.5, border),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10), ("RIGHTPADDING", (0, 0), (-1, -1), 9),
+        ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+    ]))
+    return [t, Spacer(1, 9)]
 
 
-def medians(csv_name: str, x_key: str, y_key: str) -> dict[float, dict[str, float]]:
-    path = GRAPHS / csv_name
-    if not path.exists():
-        return {}
-    with open(path, newline="", encoding="utf-8") as fh:
-        rows = list(csv.DictReader(fh))
-    agg: dict[tuple[float, str], list[float]] = {}
-    for r in rows:
-        agg.setdefault((float(r[x_key]), r["algo"]), []).append(float(r[y_key]))
-    out: dict[float, dict[str, float]] = {}
-    for (x, algo), vals in agg.items():
-        out.setdefault(x, {})[algo] = statistics.median(vals)
-    return dict(sorted(out.items()))
+def note(text):
+    return boxed(P(text, "note"), AMBER_BG, AMBER)
 
 
-def env_lines() -> list[str]:
-    p = GRAPHS / "environment.txt"
-    if not p.exists():
-        return []
-    return [ln.strip() for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+def code(text, color=MUTED):
+    return boxed(Preformatted(text.strip("\n"), S["code"]), PALE, color)
 
 
-def image_or_note(path: Path, caption: str, st: dict) -> list:
-    if path.exists():
-        img = Image(str(path), width=16.2 * cm, height=16.2 * cm * 4.6 / 8.2)
-        return [img, P(caption, st, "caption")]
-    return [P("[chart %s not present]" % path.name, st, "small")]
+_n = {"f": 0, "t": 0}
 
 
-def page_decor(canvas, doc) -> None:
-    canvas.saveState()
+def fig(flow, text):
+    _n["f"] += 1
+    return KeepTogether([flow, P(f"<b>Figure {_n['f']}.</b> {text}", "cap")])
+
+
+def tcap(text):
+    _n["t"] += 1
+    para = P(f"<b>Table {_n['t']}.</b> {text}", "cap")
+    para.keepWithNext = 1
+    return para
+
+
+def shot(name, text, h=860):
+    p = ASSETS / name
+    return fig(Image(str(p), width=W, height=W * h / 1280), text)
+
+
+def chart(name, text):
+    return fig(Image(str(GRAPHS / name), width=W * .7, height=W * .7 * 4.6 / 8.2), text)
+
+
+# ------------------------------------------------------------------ diagrams
+class Diagram(Flowable):
+    def __init__(self, width, height, fn):
+        super().__init__()
+        self.width, self.height, self.fn = width, height, fn
+
+    def wrap(self, *_):
+        return self.width, self.height
+
+    def draw(self):
+        self.fn(self.canv)
+
+
+def box(cv, x, y, w, h, title, lines=(), col=NAVY, bg=PALE, size=9):
+    cv.setStrokeColor(col), cv.setFillColor(bg), cv.setLineWidth(1.1)
+    cv.roundRect(x, y, w, h, 4, stroke=1, fill=1)
+    total = size + len(lines) * 10
+    ty = y + h / 2 + total / 2 - size + 1
+    cv.setFillColor(INK), cv.setFont(FB, size)
+    cv.drawCentredString(x + w / 2, ty, title)
+    cv.setFont(F, 7.4), cv.setFillColor(MUTED)
+    for i, ln in enumerate(lines):
+        cv.drawCentredString(x + w / 2, ty - 11 - i * 10, ln)
+
+
+def arrow(cv, pts, col=INK, dash=False, both=False):
+    import math
+    cv.saveState()
+    cv.setStrokeColor(col), cv.setFillColor(col), cv.setLineWidth(1)
+    if dash:
+        cv.setDash(3, 2)
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+        cv.line(x1, y1, x2, y2)
+    cv.setDash()
+
+    def tip(a, b):
+        ang = math.atan2(b[1] - a[1], b[0] - a[0])
+        p = cv.beginPath()
+        p.moveTo(*b)
+        for d in (2.75, -2.75):
+            p.lineTo(b[0] + 6 * math.cos(ang + d), b[1] + 6 * math.sin(ang + d))
+        p.close()
+        cv.drawPath(p, stroke=0, fill=1)
+    tip(pts[-2], pts[-1])
+    if both:
+        tip(pts[1], pts[0])
+    cv.restoreState()
+
+
+def label(cv, x, y, text, align="c", col=MUTED, size=7.2, font=None):
+    cv.setFont(font or F, size), cv.setFillColor(col)
+    for i, ln in enumerate(text.split("\n")):
+        {"c": cv.drawCentredString, "l": cv.drawString, "r": cv.drawRightString}[align](x, y - i * 9, ln)
+
+
+def architecture(cv):
+    X3, X2, X1 = 0, 158, 372
+    label(cv, 55, 318, "Member 3: Acquisition", col=M3, size=10, font=FB)
+    label(cv, 241, 318, "Member 2: Chain of custody", col=M2, size=10, font=FB)
+    label(cv, 427, 318, "Member 1: Verification", col=M1, size=10, font=FB)
+    box(cv, X3, 208, 110, 62, "aletheia (CLI)", ["source identity check", "starts acq_worker"], M3, M3_BG)
+    box(cv, X2, 208, 166, 62, "custodyd", ["listener + checkpoint threads", "SQLite case DB, hash-chained journal"], M2, M2_BG)
+    box(cv, X1, 208, 110, 62, "aletheia-verify", ["compares digests", "starts verify_worker"], M1, M1_BG)
+    box(cv, X3, 102, 110, 56, "acq_worker", ["reader + writer threads", "ring buffer"], M3, M3_BG)
+    box(cv, X2, 102, 74, 56, "protect_ctl", ["sets the flag"], M2, M2_BG)
+    box(cv, X2 + 92, 102, 74, 56, "chain_check", ["recomputes", "the chain"], M2, M2_BG)
+    box(cv, X1, 102, 110, 56, "verify_worker", ["SHA-256 thread", "BLAKE2b thread"], M1, M1_BG)
+    box(cv, X3, 6, 110, 48, "Source", ["file or block device,", "opened read-only"], M3, M3_BG)
+    box(cv, X2, 6, 166, 48, "Linux block layer", ["aletheia_protected flag in sysfs", "(custom patch, extra feature)"], M2, M2_BG)
+    box(cv, X1, 6, 110, 48, "Dashboard, report", ["and Qt tabs read", "the case DB"], M1, M1_BG)
+    arrow(cv, [(55, 270), (55, 292), (427, 292), (427, 270)])
+    label(cv, 241, 296, "evidence.fifo: image path, size, digest, result")
+    arrow(cv, [(110, 244), (158, 244)]), label(cv, 134, 249, "custody.fifo", size=6.6)
+    label(cv, 134, 234, "acquisition\nrecord", size=6.6)
+    arrow(cv, [(372, 244), (324, 244)]), label(cv, 348, 249, "custody.fifo", size=6.6)
+    label(cv, 348, 234, "audit\nevent", size=6.6)
+    for x, p, what in ((X3, "P1", "progress,\nresult"), (X1, "P2", "digests,\nstatus")):
+        arrow(cv, [(x + 32, 208), (x + 32, 158)]), label(cv, x + 28, 181, "fork\nexec", "r", size=6.8)
+        arrow(cv, [(x + 60, 158), (x + 60, 208)]), label(cv, x + 65, 186, "pipe " + p + "\n" + what, "l", size=6.8)
+    arrow(cv, [(X2 + 112, 208), (X2 + 112, 158)]), label(cv, X2 + 108, 181, "fork\nexec", "r", size=6.8)
+    arrow(cv, [(X2 + 140, 158), (X2 + 140, 208)]), label(cv, X2 + 145, 186, "pipe P3\nvalid?", "l", size=6.8)
+    arrow(cv, [(X2 + 37, 158), (X2 + 37, 208)]), label(cv, X2 + 33, 186, "custody\n.fifo", "r", size=6.6)
+    arrow(cv, [(55, 54), (55, 102)]), label(cv, 60, 75, "read-only I/O", "l")
+    arrow(cv, [(X2 + 37, 102), (X2 + 37, 54)]), label(cv, X2 + 42, 75, "sysfs write", "l")
+    arrow(cv, [(158, 30), (110, 30)], M2, True), label(cv, 134, 35, "blocks writes", col=M2, size=6.6)
+    arrow(cv, [(324, 30), (372, 30)], M2, True), label(cv, 348, 35, "state", col=M2, size=6.6)
+
+
+def two_threads(cv):
+    box(cv, 0, 30, 92, 40, "Image file", ["evidence/EV-001.raw"], M1, colors.white)
+    box(cv, 135, 56, 120, 38, "SHA-256 thread", ["own descriptor, 512 KB stack"], M1, M1_BG)
+    box(cv, 135, 6, 120, 38, "BLAKE2b thread", ["own descriptor, 512 KB stack"], M1, M1_BG)
+    box(cv, 300, 30, 76, 40, "Result struct", ["mutex"], M1, colors.white)
+    box(cv, 412, 30, 70, 40, "Main thread", ["waits, joins"], M1, M1_BG)
+    arrow(cv, [(92, 55), (113, 55), (113, 75), (135, 75)]), arrow(cv, [(92, 45), (113, 45), (113, 25), (135, 25)])
+    arrow(cv, [(255, 75), (278, 75), (278, 57), (300, 57)]), arrow(cv, [(255, 25), (278, 25), (278, 43), (300, 43)])
+    arrow(cv, [(376, 50), (412, 50)]), label(cv, 394, 76, "sem_done × 2")
+
+
+def hash_chain(cv):
+    for i, (t, ev) in enumerate((("Entry 1", "CASE_OPENED"), ("Entry 2", "EVIDENCE_ACQUIRED"), ("Entry 3", "EVIDENCE_VERIFIED"))):
+        x = i * 172
+        box(cv, x, 6, 138, 66, t + ": " + ev, ["prev_hash = " + ("64 zeroes" if i == 0 else f"hash of entry {i}"),
+            "ts | actor | event | subject | detail", "hash = H(all fields above)"], M2, M2_BG, 7.6)
+        if i:
+            arrow(cv, [(x - 34, 39), (x, 39)])
+
+
+def ring(cv):
+    box(cv, 0, 26, 64, 40, "Source", ["read()"], M3, colors.white)
+    box(cv, 92, 26, 82, 40, "Reader thread", ["1 MB stack"], M3, M3_BG)
+    for i in range(4):
+        box(cv, 210 + i * 25, 30, 24, 32, str(i), (), M3, M3_BG if i < 2 else colors.white)
+    box(cv, 346, 26, 70, 40, "Writer thread", ["and SHA-256"], M3, M3_BG)
+    box(cv, 438, 26, 44, 40, "Image", ["write()"], M3, colors.white)
+    for a, b in ((64, 92), (174, 210), (310, 346), (416, 438)):
+        arrow(cv, [(a, 46), (b, 46)])
+    label(cv, 260, 72, "4 slots × 1 MiB; a mutex guards head, tail and byte count")
+    label(cv, 190, 14, "waits on sem_empty"), label(cv, 330, 14, "waits on sem_full")
+
+
+def lifecycle(cv):
+    xs = [32, 136, 240, 345, 450]
+    names = [("aletheia", M3, M3_BG), ("acq_worker", M3, M3_BG), ("custodyd", M2, M2_BG),
+             ("aletheia-verify", M1, M1_BG), ("verify_worker", M1, M1_BG)]
+    top = 232
+    for x, (n, col, bg) in zip(xs, names):
+        cv.setStrokeColor(LINE), cv.setLineWidth(1), cv.line(x, 4, x, top)
+        box(cv, x - 37, top, 74, 20, n, (), col, bg, 8)
+    for i, (a, b, t, col) in enumerate((
+        (0, 1, "1  fork, exec", M3), (1, 0, "2  P1: PROGRESS, RESULT", M3),
+        (0, 2, "3  custody.fifo: EVIDENCE_ACQUIRED, digest, source identity", M3),
+        (0, 3, "4  evidence.fifo: image path, size, digest, complete", M3),
+        (3, 4, "5  fork, exec", M1), (4, 3, "6  P2: both digests", M1),
+        (3, 2, "7  custody.fifo: EVIDENCE_VERIFIED", M1),
+        (2, 2, "8  checkpoint: chain_check over P3, result stored", M2))):
+        y = top - 24 - i * 27
+        if a == b:
+            cv.setFillColor(col), cv.circle(xs[a], y, 3, stroke=0, fill=1)
+            label(cv, xs[a] + 9, y - 2.5, t, "l", INK, 7.4)
+        else:
+            arrow(cv, [(xs[a], y), (xs[b], y)], col)
+            mid = (xs[a] + xs[b]) / 2
+            w = pdfmetrics.stringWidth(t, F, 7.4) + 6
+            cv.setFillColor(colors.white), cv.rect(mid - w / 2, y + 3, w, 10, stroke=0, fill=1)
+            label(cv, mid, y + 5, t, "c", INK, 7.4)
+
+
+# ------------------------------------------------------------------ data
+def medians(name, xk, yk):
+    agg = {}
+    with open(GRAPHS / name, newline="", encoding="utf-8") as fh:
+        for r in csv.DictReader(fh):
+            agg.setdefault(float(r[xk]), {}).setdefault(r["algo"], []).append(float(r[yk]))
+    return {x: {a: statistics.median(v) for a, v in d.items()} for x, d in sorted(agg.items())}
+
+
+def results(name, xk, yk, xhead, unit, la, lb, digits, color):
+    med = medians(name, xk, yk)
+    rows = [[f"{int(x):,}", f"{v['A']:.{digits}f}", f"{v['B']:.{digits}f}", f"{v['A'] / v['B']:.2f}×"]
+            for x, v in med.items()]
+    return table([xhead, f"A: {la} ({unit})", f"B: {lb} ({unit})", "A ÷ B"], rows, [3, 4.5, 4.5, 2.5], color, (0, 1, 2, 3))
+
+
+# ------------------------------------------------------------------ content
+def story():
+    s = []
+    a = s.append
+    e = s.extend
+
+    # cover -------------------------------------------------------------
+    a(Spacer(1, 11.4 * cm))
+    a(table(["Member", "Reg. No.", "Module owned"], [
+        ["Abdul Sami Umer (Member 1)", "242757", "Verification, reports, dashboard"],
+        ["Abdul Hannan Muzaffar (Member 2)", "242709", "Chain of custody and case service"],
+        ["Muhammad Ahmed (Member 3)", "242727", "Evidence acquisition"]], [6, 2.4, 7]))
+    a(Spacer(1, .7 * cm))
+    a(P("CS-325L Operating Systems Lab, section V-A<br/>Department of Computer Science, Air University, Islamabad<br/>December 2026"))
+    a(NextPageTemplate("body"))
+    a(PageBreak())
+
+    a(P("Contents", "h1"))
+    toc = TableOfContents()
+    toc.levelStyles = [S["toc1"], S["toc2"]]
+    toc.dotsMinLevel = 0
+    a(toc)
+    a(PageBreak())
+
+    # 1 -----------------------------------------------------------------
+    a(H1("1. Overview"))
+    a(P("ALETHEIA OS copies evidence disks, proves the copies are intact, and keeps a record of "
+        "everything done to them that cannot be edited without detection. It targets Debian 13 and is "
+        "written in C11, with a Qt 6 desktop window and a local web dashboard. The name is the Greek word for truth."))
+    a(P("A forensic image is only useful in court if three questions can be answered. Each question is "
+        "one member's module, and each module is a separate Linux process:"))
+    a(table(["Question", "Module", "How it is answered"], [
+        ["Is this a true copy of the source?", "Member 3: acquisition", "The source is opened read-only, copied, and hashed with SHA-256 during the copy. Its identity is recorded."],
+        ["Who handled it, and when?", "Member 2: custody", "Every event goes into a journal where each entry contains the hash of the one before it."],
+        ["Has the copy changed since?", "Member 1: verification", "The image is hashed again and compared with the digest taken at acquisition."]], [4.2, 3.8, 8]))
+    a(Spacer(1, 8))
+    a(P("Two kernel parts support the modules. Each member added one system call to xv6, and the group's extra "
+        "feature is a Linux block-layer patch that write-protects an evidence device."))
+    a(H2("Status at submission"))
+    a(table(["Part", "Status", "Evidence"], [
+        ["Three modules, M1 to M7", "Working", "Integration, unit and source-identity suites all pass"],
+        ["Integration", "Working", "Live run in section 6.3; one Ctrl+C stops everything in order, section 6.4"],
+        ["xv6 system calls", "Working", "All three test programs pass in QEMU; all four patches apply to clean xv6"],
+        ["Extra feature", "Working in a virtual machine", "Patched kernel and live image built and booted; all four write attempts blocked (sections 6.5, 7.3)"]],
+        [4, 5, 7]))
+    a(PageBreak())
+
+    # 2 -----------------------------------------------------------------
+    a(H1("2. System design"))
+    a(fig(Diagram(W, 332, architecture), "Processes and channels. Solid arrows are fork/exec, pipes, FIFOs or file access; "
+          "dashed arrows are the kernel protection flag. Colours mark the owner and are used throughout."))
+    a(P("Each module follows one pattern: a long-lived parent starts a short-lived worker with <b>fork</b> and "
+        "<b>exec</b>, reads its result from a pipe, and collects its exit status with <b>waitpid</b>. "
+        "A crash in a worker therefore cannot take down the service that started it."))
+    a(H2("2.1 Why pipes and FIFOs"))
+    a(P("Parent and worker share an ancestor, so they use unnamed pipes. The three services start independently "
+        "and have no common parent, so they need a name in the file system to find each other, which is what a FIFO gives them."))
+    a(tcap("Channels and message formats. Every message is one line of text with fields separated by |."))
+    a(table(["Channel", "Direction", "Message"], [
+        ["Pipe P1", "acq_worker → aletheia", c("PROGRESS|bytes|total") + "<br/>" + c("RESULT|OK|sha256|bytes|dest")],
+        ["Pipe P2", "verify_worker → aletheia-verify", c("PROGRESS|bytes|total") + "<br/>" + c("RESULT|OK|sha256|blake2b|bytes")],
+        ["Pipe P3", "chain_check → custodyd", c("CHAIN|valid|entries|tail|algo=A") + "<br/>" + c("CHAIN|broken|seq|expected|found|algo=A")],
+        ["evidence.fifo", "aletheia → aletheia-verify", c("EVIDENCE|case-dir|case|id|image|size|sha256|status")],
+        ["custody.fifo", "aletheia, aletheia-verify, protect_ctl → custodyd", c("EVENT|actor|event|subject|detail")]], [2.6, 5, 9]))
+    a(H2("2.2 Case database"))
+    a(P("Each case is a folder with one SQLite file, " + c("case.db") + ". It runs in WAL mode with "
+        + c("synchronous=FULL") + ", so a committed event survives a crash."))
+    a(table(["Table", "Holds"], [
+        ["cases", "Case ID, examiner, folder, chain algorithm (A or B, fixed at creation)"],
+        ["evidence", "Source, destination, size, status, both digests, source identity, protection state"],
+        ["custody", "The hash-chained journal: time, actor, event, subject, detail, prev_hash, hash"],
+        ["checkpoints", "Time, entry count, tail hash and result of each chain check"],
+        ["protection", "Last recorded protection state of each device"]], [3, 13]))
+    a(Spacer(1, 6))
+    a(P("An evidence row has one of five outcomes: <b>complete</b> (copied), <b>verified</b>, <b>mismatch</b>, "
+        "<b>partial</b> (copy interrupted) or <b>failed</b> (something broke). Keeping <b>failed</b> apart from "
+        "<b>mismatch</b> matters: a crashed program must never be reported as tampered evidence."))
+    a(PageBreak())
+
+    # 3 -----------------------------------------------------------------
+    a(H1("3. Module 1: Verification, reports and dashboard", M1))
+    a(P("<b>Owner:</b> Abdul Sami Umer (242757). <b>Folder:</b> " + c("module1-242757/") + ", " + c("app/verificationtab.cpp")))
+    a(P("This module proves that an image has not changed. " + c("aletheia-verify") + " waits for requests, starts one "
+        + c("verify_worker") + " per image, and compares the new digests with the ones recorded at acquisition."))
+    a(tcap("Module 1 against the specification."))
+    a(table(["", "What was built", "Where"], [
+        ["M1", "Forks and execs one worker per image; waitpid checks the exit status", c("run_verify_worker()")],
+        ["M2", "Pipe P2 from the worker; reads evidence.fifo, writes custody.fifo", c("handle_request()")],
+        ["M3", "SIGINT and SIGTERM are forwarded to the worker and recorded as an operational failure; SIGPIPE ignored", c("on_signal()")],
+        ["M4", "SHA-256 and BLAKE2b threads with 512 KB stacks, both joined", c("sha_thread()") + ", " + c("blake_thread()")],
+        ["M5", "Semaphore counts finished threads; mutex guards the shared result", c("wait_done()") + ", " + c("store_digest()")],
+        ["M6", "A: digests one after another. B: digests in parallel", c("--algo A|B")],
+        ["M7", "Case overview, match or mismatch, timeline, report download", "Member 1 tab"],
+        ["xv6", "fcrc(path, crc) with test program vcheck", c("xv6/fcrc.c")]], [1.2, 9.8, 5], M1))
+    a(H2("3.1 How it works"))
+    a(fig(Diagram(W, 102, two_threads), "Algorithm B. Each thread opens the image itself, so neither waits for the other's reads."))
+    a(P("Each hash thread keeps its own file descriptor and buffer, and shares only the result struct. A thread posts "
+        + c("sem_done") + " when it finishes. The main thread waits twice, then joins both. If the two threads counted "
+        "different numbers of bytes, the file changed while it was being read and the worker reports a failure."))
+    e(code("""
+pthread_attr_setstacksize(&attr, HASH_STACK);              /* 512 KB, non-default */
+pthread_create(&t1, &attr, sha_thread, &v);
+pthread_create(&t2, &attr, blake_thread, &v);
+for (int i = 0; i < threads_expected; i++)
+    wait_done(&v.done);                                    /* one post per thread */
+pthread_join(t1, NULL);
+pthread_join(t2, NULL);
+""", M1))
+    a(H2("3.2 Experiment: sequential or parallel hashing"))
+    a(tcap("Verification time by image size, median of 5 runs."))
+    a(results("verify_results.csv", "size_mb", "seconds", "Image (MiB)", "s", "one thread", "two threads", 4, M1))
+    a(Spacer(1, 8))
+    a(chart("verify_time.png", "Verification time against image size. Raw runs are in graphs/verify_results.csv."))
+    a(P("Two threads are 1.3 to 1.4 times faster at every size. The gain stays below 2, which suggests the digests do not "
+        "cost the same: the total is set by the slower one, so the faster thread finishes early and waits."))
+    a(H2("3.3 Report, dashboard and tab"))
+    a(P("The HTML and JSON reports recompute the whole chain rather than trusting the stored result, and escape all "
+        "user-supplied text. The web dashboard binds only to 127.0.0.1. Any request that changes state must carry an "
+        + c("X-Aletheia") + " header and a local Host header, so another website open in the browser cannot trigger it."))
+    a(H2("3.4 xv6: fcrc"))
+    a(P(c("fcrc(char *path, uint *crc)") + " computes the CRC32 of a file inside the kernel. It looks up the inode, locks "
+        "it, reads 512 bytes at a time with " + c("readi()") + " and returns the result with " + c("copyout()") + ", because the "
+        "kernel must not write to a user pointer directly. " + c("vcheck") + " computes the same CRC in user space and compares the two."))
+    e(code("$ vcheck README\nvcheck: README user=7AD084BA kernel=7AD084BA\nvcheck: PASS", M1))
+    a(shot("tab1.png", "Member 1's tab on a live case. EV-001 matches. EV-002 was cut short after copying and is reported as a mismatch. EV-003 was interrupted, so it was never accepted as complete."))
+    a(PageBreak())
+
+    # 4 -----------------------------------------------------------------
+    a(H1("4. Module 2: Chain of custody and case service", M2))
+    a(P("<b>Owner:</b> Abdul Hannan Muzaffar (242709). <b>Folder:</b> " + c("module2-242709/") + ", " + c("app/custodytab.cpp")))
+    a(P("This module records what happened to the evidence. " + c("custodyd") + " receives events from the other "
+        "modules, adds them to a hash-chained journal, and regularly has the whole chain checked by a separate program."))
+    a(tcap("Module 2 against the specification."))
+    a(table(["", "What was built", "Where"], [
+        ["M1", "Forks and execs one chain_check per checkpoint; waitpid reads the exit code", c("run_chain_check()")],
+        ["M2", "Reads custody.fifo; pipe P3 carries valid or broken", c("listener_thread()")],
+        ["M3", "SIGTERM: stop, commit the queue, write a final checkpoint. SIGUSR1: log status. SIGPIPE ignored", c("on_signal()") + ", " + c("main()")],
+        ["M4", "Listener thread; checkpoint thread created detached", c("checkpoint_thread()")],
+        ["M5", "Semaphores count queued events and free slots; one mutex for the queue, one for the journal and SQLite handle", c("enqueue_line()") + ", " + c("g_db_lock")],
+        ["M6", "A: SHA-256 links. B: BLAKE2b-256 links", c("db_chain_hash()")],
+        ["M7", "Case list, custody history, chain status, last checkpoint", "Member 2 tab"],
+        ["xv6", "protect(path) with test program ptest", c("xv6/protect.c")]], [1.2, 9.8, 5], M2))
+    a(H2("4.1 The hash chain"))
+    a(fig(Diagram(W, 80, hash_chain), "Each entry includes the hash of the entry before it. The first entry uses 64 zeroes."))
+    a(P("Changing any old entry changes its hash, which no longer matches the next entry's " + c("prev_hash") + ". "
+        + c("chain_check") + " recomputes every link from the start and names the first one that fails. The test suite "
+        "edits entry 2 of a copied database and gets " + c("CHAIN|broken|2|…") + " back."))
+    a(P("The chain shows that a record was edited. It does not stop someone who can rewrite the whole database from "
+        "recomputing every hash. Copying the latest checkpoint hash somewhere else would close that gap."))
+    a(H2("4.2 Threads and shutdown"))
+    a(P("The listener thread only reads the FIFO and fills a queue of 1,024 slots, so a slow disk write does not hold up "
+        "the senders. The main thread takes events from the queue and commits each in its own transaction. The checkpoint "
+        "thread is detached because nothing needs its return value; a separate semaphore, " + c("g_ck_done") + ", tells the main "
+        "thread when it has stopped. Without that, the database could be closed while a checkpoint was still using it."))
+    e(code("""
+while (sem_trywait(&g_ls_done) != 0) {   /* listener is emptying the FIFO       */
+    wait_pending(50);
+    drain_queue();                       /* keep journaling until it is done    */
+}
+pthread_join(listener, NULL);
+drain_queue();
+while (sem_wait(&g_ck_done) != 0 && errno == EINTR)
+    ;                                    /* detached thread has finished        */
+do_checkpoint();                         /* final checkpoint, then close the DB */
+""", M2))
+    a(P("Stopping must not lose events that were already sent. The daemon opens its FIFO for reading and writing, so it would "
+        "never see end-of-file. On SIGTERM the listener switches to a read-only descriptor and removes the FIFO's name. New senders "
+        "then write to the journal themselves, and the listener reads until every earlier sender has closed, for at most 3 seconds."))
+    a(H2("4.3 Experiment: SHA-256 or BLAKE2b links"))
+    a(tcap("Time to check the whole chain, median of 5 runs."))
+    a(results("chain_results.csv", "entries", "milliseconds", "Entries", "ms", "SHA-256", "BLAKE2b", 2, M2))
+    a(Spacer(1, 8))
+    a(chart("chain_time.png", "Chain check time against journal length. Raw runs are in graphs/chain_results.csv."))
+    a(P("Up to about 1,000 entries the two are within a millisecond of each other, because starting the program and opening SQLite "
+        "take most of the time. At 20,000 entries and above, hashing dominates and BLAKE2b is about 1.3 times faster."))
+    a(H2("4.4 xv6: protect"))
+    a(P(c("protect(char *path)") + " adds a file's inode number to a kernel table guarded by a spinlock. "
+        + c("write") + ", " + c("open") + " with " + c("O_TRUNC") + " and " + c("unlink") + " check the table and return -1 for a "
+        "listed inode. Using the inode number means a second hard link to the file is protected too. The table is in memory, so protection lasts until reboot."))
+    e(code("$ ptest\nptest: protect enforced write=-1 O_TRUNC=rejected unlink=rejected\nptest: PASS", M2))
+    a(shot("tab2.png", "Member 2's tab: case list, custody history, chain status, checkpoints and the Protect and Unprotect controls."))
+    a(PageBreak())
+
+    # 5 -----------------------------------------------------------------
+    a(H1("5. Module 3: Evidence acquisition", M3))
+    a(P("<b>Owner:</b> Muhammad Ahmed (242727). <b>Folder:</b> " + c("module3-242727/") + ", " + c("app/acquisitiontab.cpp")))
+    a(P("This module makes the copy. The " + c("aletheia") + " command checks the source and destination, then starts "
+        + c("acq_worker") + ", which copies and hashes in one pass."))
+    a(tcap("Module 3 against the specification."))
+    a(table(["", "What was built", "Where"], [
+        ["M1", "Forks and execs one worker per source; waitpid collects the status", c("cmd_acquire()")],
+        ["M2", "Pipe P1 from the worker; writes custody.fifo and evidence.fifo", c("protocol_send_evidence()")],
+        ["M3", "SIGINT and SIGTERM stop the worker, which flushes, closes and renames the image to .partial; SIGCHLD reaps the worker", c("forward_signal()") + ", " + c("on_sigchld()")],
+        ["M4", "Reader thread with a 1 MB stack; writer thread", c("reader_thread()") + ", " + c("writer_thread()")],
+        ["M5", "sem_empty and sem_full count ring slots; mutex guards head, tail and byte count", c("wait_slot()")],
+        ["M6", "A: single read and write loop. B: two threads and a ring buffer", c("run_single()")],
+        ["M7", "Source identity, destination, progress bar, bytes, status", "Member 3 tab"],
+        ["xv6", "diskreads() with test program acqstat", c("xv6/bio.c")]], [1.2, 9.8, 5], M3))
+    a(H2("5.1 The ring buffer"))
+    a(fig(Diagram(W, 84, ring), "Algorithm B. The reader waits for an empty slot and the writer waits for a full one."))
+    a(P("The semaphores decide <i>whether</i> a thread may continue; the mutex protects <i>which</i> slot it uses next. The "
+        "disk read and write happen outside the mutex, so both can run at the same time. A slot of length zero marks the end "
+        "of the source. Each wait has a 200 ms limit so that a thread notices a stop signal even if the other thread has gone."))
+    a(H2("5.2 Checks before any copying"))
+    e(bullets([
+        "<b>Real path first.</b> Symbolic links are resolved before any check, so a link cannot hide what is being copied.",
+        "<b>Never overwrite the source.</b> Device and inode numbers are compared, which also catches hard links. The worker repeats this check itself and creates the image with " + c("O_EXCL") + ".",
+        "<b>Record the identity.</b> Size, inode and times for a file; vendor, model and serial number for a disk.",
+        "<b>Fail closed.</b> A block device is refused unless the kernel reports it as protected (chapter 7)."]))
+    a(H2("5.3 Interrupting a copy"))
+    a(P("On Ctrl+C, the handler in " + c("aletheia") + " forwards SIGTERM to the worker, and the worker's handler only sets a "
+        "flag. The threads see the flag and stop. The worker then calls " + c("fsync") + ", closes the image and renames it to "
+        + c(".partial") + ". That work is kept out of the handler because functions such as " + c("printf") + " and " + c("malloc")
+        + " are not safe to call there. In the live case, EV-003 was stopped at 58 of 700 MiB and recorded as partial."))
+    a(H2("5.4 Experiment: one thread or a ring buffer"))
+    a(tcap("Acquisition time by source size, median of 5 runs."))
+    a(results("acquisition_results.csv", "size_mb", "seconds", "Source (MiB)", "s", "one thread", "ring buffer", 4, M3))
+    a(Spacer(1, 8))
+    a(chart("acquisition_time.png", "Acquisition time against source size. Raw runs are in graphs/acquisition_results.csv."))
+    a(P("The ring buffer gives 10% at 128 MiB and nothing useful at small sizes. The tests ran on an in-memory file system, "
+        "where reading is almost free, so there is little waiting for a second thread to hide. The writer also does all the "
+        "hashing, so it is probably the bottleneck. A slow source disk would give the reader more to do in parallel, but we have not measured that."))
+    a(H2("5.5 xv6: diskreads"))
+    a(P(c("diskreads()") + " returns how many times " + c("bread()") + " had to go to the disk because a block was not in the buffer "
+        "cache. The counter is updated under " + c("bcache.lock") + " since several processes can miss at once. " + c("acqstat")
+        + " writes a 64-block file, more than the 30-block cache can hold, and reads it back: 64 blocks, 64 misses."))
+    e(code("$ acqstat\nacqstat: before=198 after=262 delta=64\nacqstat: PASS", M3))
+    a(shot("tab3.png", "Member 3's tab after an interrupted copy. The image is kept as .partial and the progress shows 8%."))
+    a(PageBreak())
+
+    # 6 -----------------------------------------------------------------
+    a(H1("6. Integration"))
+    a(P("The modules meet at three agreed points: the message formats in " + c("common/protocol.c") + ", the case database, "
+        "and one Qt window with a tab per member."))
+    a(H2("6.1 One image through the whole system"))
+    a(fig(Diagram(W, 256, lifecycle), "What happens when an image is acquired with both services running."))
+    a(tcap("Data exchanged between modules, as set out in the specification."))
+    a(table(["From", "To", "Channel", "Data"], [
+        ["Member 3", "Member 2", "custody.fifo", "Source identity and acquisition record"],
+        ["Member 3", "Member 1", "evidence.fifo", "Image path, size, digest and acquisition result"],
+        ["Member 1", "Member 2", "custody.fifo", "Verification status, digests and audit event"]], [2.5, 2.5, 3, 8]))
+    a(H2("6.2 When a service is not running"))
+    a(P("Opening a FIFO for writing blocks until a reader exists, so every send uses a non-blocking open with a short time limit. "
+        "If " + c("custodyd") + " is not running, the sender writes the event to the journal itself inside an SQLite "
+        "transaction, and the chain stays complete. If " + c("aletheia-verify") + " is not running, "
+        + c("aletheia verify") + " starts it."))
+    a(H2("6.3 Live run"))
+    a(P("With " + c("custodyd") + " and " + c("aletheia-verify") + " running, a single acquisition command for a 20 MiB source "
+        "produced the following without further input:"))
+    e(code("""
+custody      1  T                CASE_OPENED
+             2  aletheia         EVIDENCE_ACQUIRED      (Member 3 to Member 2)
+             3  aletheia-verify  EVIDENCE_VERIFIED      (Member 3 to 1, then 1 to 2)
+evidence     E1  verified
+checkpoints  valid, 2 entries;  valid, 3 entries
+"""))
+    a(P("Sending SIGINT to each service then stopped it cleanly with exit code 0. " + c("custodyd")
+        + " logged <i>final checkpoint written; shutting down</i>. "))
+    a(H2("6.4 Shutdown with one Ctrl+C"))
+    a(P("Started with " + c("--start-services") + ", the window runs both services itself. A signal handler may not call Qt, so ours "
+        "only writes one byte to a socket that the event loop watches. The window then stops a running command, "
+        + c("aletheia-verify") + " and " + c("custodyd") + ", in that order, because the verifier's last audit event still needs the custody service:"))
+    e(code("""
+aletheia-gui: signal received, shutting down
+aletheia-gui: aletheia-verify stopped (exit code 0)
+aletheia-gui: custodyd stopped (exit code 0)
+"""))
+    a(P("The test suite checks that no process is left and that the chain is still valid."))
+    a(H2("6.5 The live system"))
+    a(P("Everything above is packed into one bootable image of 231 MiB: Debian 13, our patched Linux 6.12 kernel, and the ALETHEIA programs "
+        "compiled inside Debian 13. " + c("build-live.sh") + " builds it and checks Debian's signature and every package checksum."))
+    a(P("The first program to run at boot sets the protection flag on <b>every disk before anything is mounted</b>. The system then runs from the "
+        "image and keeps its changes in memory, so the computer being examined is not altered. The window opens with both services running."))
+    a(shot("live.png", "The live system in QEMU. EV-LIVE was acquired from a disk that was protected at boot, and verified by Member 1's service.", 800))
+    a(P("In this test " + c("dd") + " to the disk failed with EROFS, the image was identical to the disk, and after power-off the disk's SHA-256 was unchanged."))
+    a(PageBreak())
+
+    # 7 -----------------------------------------------------------------
+    a(H1("7. Extra feature: evidence write protection"))
+    a(P("Connecting a suspect disk to a computer can change it: an accidental " + c("dd") + " or " + c("mkfs") + " destroys evidence. "
+        "Our feature adds a flag to the Linux kernel that makes a whole disk and its partitions refuse writes until the flag is cleared. "
+        "It is software protection and does not replace a hardware write blocker."))
+    a(H2("7.1 The kernel patch"))
+    a(P("The patch targets Linux 6.12, the Debian 13 kernel. It adds one field to " + c("struct gendisk") + ", the kernel's "
+        "description of a disk, and exposes it as " + c("/sys/block/&lt;disk&gt;/aletheia_protected") + ". Partitions point to the "
+        "same structure, so they are covered as well."))
+    a(tcap("Where the kernel checks the flag."))
+    a(table(["Check", "What it stops", "Result"], [
+        [c("bdev_open()"), "Every attempt to open the disk for writing: dd, mkfs, partition tools, read-write mounts", "EROFS"],
+        [c("submit_bio_noacct()"), "Every write request on its way to the driver, whoever sent it: file systems, mapped memory, write-back, stacked devices", "EIO"],
+        [c("blkdev_write_iter()") + ", " + c("blkdev_fallocate()") + ", " + c("blkdev_common_ioctl()"), "write, fallocate, discard and zero-out through a descriptor opened before protection", "EROFS"]], [5.2, 8.8, 2]))
+    a(Spacer(1, 6))
+    a(P("The second check matters most. Our first version guarded only the device file, so a file system mounted from the disk could "
+        "still write to it. All block writes pass through " + c("submit_bio_noacct()") + ", so one check there covers every route:"))
+    e(code("""
+static inline bool bio_aletheia_blocked(struct bio *bio)
+{
+    if (likely(!bdev_aletheia_protected(bio->bi_bdev)))
+        return false;
+    if (!op_is_write(bio_op(bio)))
+        return false;
+    if (op_is_flush(bio->bi_opf) && !bio_sectors(bio))
+        return false;                     /* an empty flush writes no data */
+    pr_warn_ratelimited("aletheia: blocked a write to protected device %pg\\n",
+                        bio->bi_bdev);
+    return true;
+}
+""", M2))
+    a(H2("7.2 Each member's part"))
+    a(table(["Member", "Part", "Where"], [
+        ["Member 1", "Shows the protection state on the dashboard and records it in the report", c("server.py") + ", " + c("report.py")],
+        ["Member 2", "Kernel patch, sysfs attribute, and the protect_ctl tool with Protect and Unprotect buttons", c("extra-feature/kernel/") + ", " + c("protect_ctl.c")],
+        ["Member 3", "Reads the flag before acquisition and refuses an unprotected disk", c("protection_required()")]], [2.3, 8.7, 5]))
+    a(H2("7.3 Experiment: protected or unprotected"))
+    a(P("Four kinds of write were tried on a scratch device, first unprotected and then protected. A program's error message is not proof, "
+        "so an attempt counts as blocked only if the program failed <b>and</b> the SHA-256 of the raw data stayed the same."))
+    a(fig(Image(str(GRAPHS / "protection_matrix.png"), width=W * .62, height=W * .62 * 576 / 1088),
+          "Measured on Linux 6.12.0-aletheia in QEMU/KVM. Raw results are in graphs/protection_experiment.csv."))
+    a(H2("7.4 Trying to get around it"))
+    a(P("A second test tries indirect routes on a disk with a partition and an ext4 file system. It reads the kernel's own count of "
+        "sectors written to the disk, so even a single write would show."))
+    a(tcap("Indirect write attempts on a protected disk."))
+    a(table(["Route", "Outcome", "Sectors written"], [
+        ["dd to a partition; wipefs; deleting the partition", "Refused", "0"],
+        ["Read-write mount and creating a file", "Mounted read-only; file refused", "0"],
+        ["Descriptor opened, or memory mapped, before protection", "Write fails", "0"],
+        ["File system mounted before protection, then unmounted", "Write fails", "0"],
+        ["Loop device stacked on the disk", "Write fails", "0"],
+        ["Read-only mount with an unfinished journal", "Mount refused", "0 (<b>72 unprotected</b>)"]], [8, 4.8, 3.2]))
+    a(Spacer(1, 6))
+    a(P("The last row is the practical reason for this feature. A disk taken from a running computer has an unfinished journal, and "
+        "Linux replays it <b>even for a read-only mount</b>. That mount wrote 72 sectors to the unprotected disk. With protection it "
+        "wrote none, and " + c("mount -o ro,noload") + " then reads the files."))
+    a(H2("7.5 Failing closed"))
+    a(P("Acquisition of a block device goes ahead only if the flag reads exactly 1. A flag of 0, a missing attribute or an "
+        "unreadable one are all treated as unprotected, so an ordinary kernel gives a refusal and not a false sense of safety. "
+        "A third test runs the whole sequence on a 64 MiB disk in the virtual machine:"))
+    e(code("""
+Member 3: unprotected disk refused (fail closed)
+Member 2: protect_ctl turned protection on;  dd refused
+Member 3: protected disk acquired;  image is identical to the disk
+     identity: block;/dev/sdb;size=67108864;disk=sdb;vendor=QEMU;...;serial=ALETHEIA-EVID-2
+Member 1: image verified;  protection state is in the report
+Member 2: writes work again after protection is turned off
+"""))
+    a(PageBreak())
+
+    # 8 -----------------------------------------------------------------
+    a(H1("8. Testing"))
+    a(P(c("make test") + " runs the integration, unit and source-identity suites. " + c("make xv6-test") + " boots xv6 in QEMU and runs "
+        "the three test programs. " + c("make vm-test") + " boots the patched Linux kernel and runs the extra-feature tests. All of them passed on 19 December 2026 on Ubuntu 24.04 under WSL2."))
+    a(tcap("The six key test cases from the specification."))
+    a(table(["Owner", "Test", "Observed", "Result"], [
+        ["Member 1", "Verify an unchanged image", "Digests match Python's hashlib; EVIDENCE_VERIFIED in the journal", "Pass"],
+        ["Member 1", "Truncate an image, then verify", "Status mismatch; VERIFICATION_MISMATCH recorded; not accepted", "Pass"],
+        ["Member 2", "dd write to a protected device", "dd fails with EROFS; data unchanged; sysfs flag reads 1 (patched kernel, QEMU)", "Pass"],
+        ["Member 2", "SIGTERM to custodyd during journal writes", "1,200 events in flight, 1,200 journaled; final checkpoint written; chain valid after restart", "Pass"],
+        ["Member 3", "Acquire to a valid destination", "Image identical to the source; identity and metadata recorded", "Pass"],
+        ["Member 3", "Ctrl+C during acquisition", "Worker stops; image kept as .partial; never reported complete", "Pass"]], [2, 4.6, 7.2, 2.4]))
+    a(H2("Other tests"))
+    e(bullets([
+        "<b>Operational failure is not tampering.</b> Stopping verification halfway records failed and no mismatch event.",
+        "<b>Restored image.</b> After a mismatch, putting the original bytes back makes the image verify again.",
+        "<b>Whole-application shutdown.</b> One SIGINT to the window ends all three programs, and no process is left.",
+        "<b>Journal tampering.</b> Editing a copied database breaks the chain at the edited entry.",
+        "<b>Source identity.</b> Symbolic links, hard links, relative paths, directories and FIFOs are handled or refused.",
+        "<b>Dashboard.</b> Outside addresses, missing headers and path traversal are rejected.",
+        "<b>Reports.</b> 13 Python unit tests cover chain checks, HTML escaping and the dashboard's guards.",
+        "<b>xv6 patches.</b> Each member's patch and the combined patch apply to the original xv6 source."]))
+    a(H2("How the timings were taken"))
+    a(P("AMD Ryzen 5 7430U, 3.6 GiB of memory, WSL2 kernel 6.18, gcc 13.3. Files were kept in memory ("
+        + c("/dev/shm") + ") and read once beforehand, so the figures compare the algorithms and not the disk. One warm-up run was "
+        "discarded, then five runs were timed with the order of A and B alternating. Full details are in " + c("graphs/environment.txt") + "."))
+    a(PageBreak())
+
+    # 9 -----------------------------------------------------------------
+    a(H1("9. Member contributions"))
+    a(P("Each member owns one module in full, including its GUI tab, experiment and xv6 system call, plus one part of the extra feature."))
+    a(table(["Member", "Module", "xv6", "Extra feature"], [
+        ["<b>Abdul Sami Umer</b><br/>242757", "verify_worker, aletheia-verify, report generator, web dashboard and their unit tests", "fcrc, vcheck", "Protection state on the dashboard and in the report"],
+        ["<b>Abdul Hannan Muzaffar</b><br/>242709", "SQLite case database, custodyd, chain_check, custody tab", "protect, ptest", "Kernel patch, protect_ctl, experiment scripts, live-build scripts"],
+        ["<b>Muhammad Ahmed</b><br/>242727", "aletheia command, acq_worker, source identity checks, acquisition tab", "diskreads, acqstat", "Protection check before acquisition"]], [4, 6, 2.6, 4.4]))
+    a(H2("Shared parts"))
+    a(P("The common library, main window, experiment harness, shared tests and documents were integrated by Muhammad Ahmed. "
+        "The three xv6 changes were also committed together in that integration, so the Git history shows one author for them; "
+        "ownership above follows the specification and the individual patch files in " + c("patches/") + "."))
+    a(H2("Outside work used"))
+    e(bullets([
+        "<b>xv6</b> is the MIT teaching kernel (mit-pdos/xv6-public), imported in one commit before our additions. Its licence is kept.",
+        "<b>Linux 6.12</b> (kernel.org) and <b>Debian 13</b> packages make up the live system; our change is the patch in extra-feature/kernel/.",
+        "<b>SQLite, Qt 6 and the Python standard library</b> are used as libraries.",
+        "<b>SHA-256 and BLAKE2b</b> in " + c("common/") + " follow FIPS 180-4 and RFC 7693, and are tested against Python's hashlib."]))
+
+    # 10 ----------------------------------------------------------------
+    a(Spacer(1, 8))
+    a(CondPageBreak(10 * cm))
+    a(H1("10. Known limitations"))
+    a(P("These remain. Five others that we found by testing beyond the standard suites were fixed before submission; docs/spec-compliance.md lists them with their tests."))
+    a(table(["Limitation", "Effect", "Fix"], [
+        ["Protection is software only", "Commands sent straight to the drive (SCSI pass-through) and other hardware are not stopped", "Filter pass-through commands; use a hardware write blocker for real cases"],
+        ["Tested in virtual machines only", "Physical disks and USB adapters have not been tried", "Repeat the tests on a spare disk"],
+        ["Protection ends at reboot", "The flag is kept in memory. The live system sets it on every disk at boot; an installed system starts unprotected", "Store the serial numbers of evidence disks and protect them at start-up"],
+        ["No login on the dashboard", "Any user of the same computer can open it", "Add a session token"]], [4.6, 6, 6]))
+    a(PageBreak())
+
+    # appendix ----------------------------------------------------------
+    a(H1("Appendix: Build and run"))
+    a(P("On Ubuntu 24.04 or Debian 13:"))
+    e(code("""
+sudo apt install build-essential libsqlite3-dev python3 python3-matplotlib \\
+                 python3-reportlab qt6-base-dev gcc-multilib qemu-system-x86
+
+make                 # programs and GUI, into build/
+make test            # integration, unit and source-identity tests
+make xv6-test        # boots xv6 and runs vcheck, ptest and acqstat
+make experiments     # repeats the timing experiments
+
+# extra feature: build the patched kernel, then test it in QEMU
+bash extra-feature/vm/build-kernel.sh linux-6.12
+make vm-test KERNEL=linux-6.12/arch/x86/boot/bzImage
+sudo bash extra-feature/live-build/build-live.sh linux-6.12/arch/x86/boot/bzImage
+"""))
+    a(P("A complete session, with the two services in their own terminals:"))
+    e(code("""
+build/aletheia init cases/CASE-1 --case-id CASE-1 --examiner "Your Name"
+build/aletheia daemon cases/CASE-1 --interval 30          # terminal 2
+build/aletheia verify-service cases/CASE-1                # terminal 3
+
+build/aletheia acquire cases/CASE-1 source.raw --id EV-001 --label "USB stick"
+build/aletheia status cases/CASE-1
+build/aletheia custody-check cases/CASE-1
+build/aletheia report cases/CASE-1 --format html --out report.html
+build/aletheia-gui --cases-root cases --start-services    # window and services together
+"""))
+    a(P("To run xv6 by hand: " + c("make -C xv6 qemu-nox") + ", then " + c("vcheck README") + ", " + c("ptest") + " and "
+        + c("acqstat") + " at its prompt. Ctrl+A then X leaves QEMU."))
+    a(H2("Repository layout"))
+    a(table(["Folder", "Contents"], [
+        ["app/", "Shared Qt window and one tab per member"],
+        ["module1-242757/, module2-242709/, module3-242727/", "One folder per member"],
+        ["common/", "Message formats, hashing and process helpers"],
+        ["extra-feature/", "Kernel patch, experiment and live-system build scripts"],
+        ["xv6/, patches/", "Teaching kernel with our changes; member and combined patches"],
+        ["graphs/, tests/, docs/, report/", "Measured data and charts, tests, design notes, this report"]], [6.5, 9.5]))
+    a(H2("References"))
+    e(bullets([
+        "R. Cox, F. Kaashoek, R. Morris, <i>xv6: a simple, Unix-like teaching operating system</i>, MIT PDOS.",
+        "NIST FIPS 180-4, <i>Secure Hash Standard</i>; RFC 7693, <i>The BLAKE2 Cryptographic Hash and MAC</i>.",
+        "Linux kernel 6.12 source: block/bdev.c, block/blk-core.c, block/fops.c, block/genhd.c, block/ioctl.c, include/linux/blkdev.h.",
+        "Linux manual pages: pipe(7), fifo(7), signal-safety(7), pthread_attr_setstacksize(3), sem_overview(7).",
+        "SQLite documentation, <i>Write-Ahead Logging</i>."]))
+    return s
+
+
+# ------------------------------------------------------------------ document
+class Doc(BaseDocTemplate):
+    def afterFlowable(self, fl):
+        if isinstance(fl, Heading):
+            key = f"h{self.seq.nextf('h')}"
+            self.canv.bookmarkPage(key)
+            self.canv.addOutlineEntry(fl.toc, key, fl.level, closed=1)
+            if fl.level == 0 or fl.toc[0].isdigit():      # numbered sections only
+                self.notify("TOCEntry", (fl.level, fl.toc, self.page, key))
+
+
+def cover(cv, doc):
     w, h = A4
-    canvas.setStrokeColor(LINE)
-    canvas.setLineWidth(0.5)
-    canvas.line(1.8 * cm, h - 1.35 * cm, w - 1.8 * cm, h - 1.35 * cm)
-    canvas.setFont(FONT, 7.5)
-    canvas.setFillColor(MUTED)
-    canvas.drawString(1.8 * cm, h - 1.2 * cm,
-                      "VESTARA OS \u2014 OS Lab Semester Project Report")
-    canvas.drawRightString(w - 1.8 * cm, h - 1.2 * cm,
-                           "CS325L-A-VESTARA")
-    canvas.line(1.8 * cm, 1.35 * cm, w - 1.8 * cm, 1.35 * cm)
-    canvas.setFont(FONT, 7.5)
-    canvas.drawString(1.8 * cm, 1.0 * cm,
-                      "Team: Abdul Sami Umer (242757) \u00b7 Abdul Hannan Muzaffar (242709) \u00b7 Muhammad Ahmed (242727)")
-    canvas.drawRightString(w - 1.8 * cm, 1.0 * cm, f"Page {doc.page}")
-    canvas.restoreState()
+    cv.setFillColor(NAVY), cv.rect(0, h - 12.2 * cm, w, 12.2 * cm, stroke=0, fill=1)
+    x = 2 * cm
+    cv.setFillColor(colors.white)
+    cv.setFont(FB, 40), cv.drawString(x, h - 6 * cm, "ALETHEIA OS")
+    cv.setFont(F, 15), cv.drawString(x, h - 7.1 * cm, "Debian-based digital forensics live system")
+    cv.setFont(F, 11), cv.setFillColor(colors.HexColor("#b9c8da"))
+    cv.drawString(x, h - 8.7 * cm, "Evidence acquisition, chain of custody, verification")
+    cv.drawString(x, h - 9.35 * cm, "and kernel-level write protection")
+    cv.setFillColor(colors.white), cv.setFont(FB, 11), cv.drawString(x, h - 3 * cm, "Operating Systems Lab: Semester Project Report")
+    for i, col in enumerate((M1, M2, M3)):
+        cv.setFillColor(col), cv.rect(i * w / 3, h - 12.45 * cm, w / 3, .25 * cm, stroke=0, fill=1)
 
 
-def build(out_path: Path) -> None:
-    st = styles()
-    env = env_lines()
-    verify = medians("verify_results.csv", "size_mb", "seconds")
-    chain = medians("chain_results.csv", "entries", "milliseconds")
-    acq = medians("acquisition_results.csv", "size_mb", "seconds")
-
-    story: list = []
-
-    # ---------------------------------------------------------------- cover
-    story.append(Spacer(1, 2.2 * cm))
-    story.append(P("VESTARA OS", st, "title"))
-    story.append(P("Forensic Acquisition, Chain of Custody, Verification<br/>"
-                   "and Session-Scoped Evidence Protection", st, "subtitle"))
-    story.append(Spacer(1, 0.55 * cm))
-    story.append(P("OS Lab Semester Project \u2014 Final Report", st, "subtitle"))
-    story.append(Spacer(1, 1.0 * cm))
-
-    cover_team = [
-        ["Abdul Sami Umer", "242757", "Verification service &amp; worker, reports, dashboard, xv6 fcrc"],
-        ["Abdul Hannan Muzaffar", "242709", "SQLite case DB, custodyd, chain_check, protect_ctl, xv6 protect, kernel patch"],
-        ["Muhammad Ahmed", "242727", "vestara CLI, acq_worker, source identity, experiments, xv6 diskreads"],
-    ]
-    story.append(table(
-        ["Member", "Reg. No.", "Module ownership"],
-        cover_team, [4.0 * cm, 2.2 * cm, 10.4 * cm], st,
-    ))
-    story.append(Spacer(1, 1.0 * cm))
-    story.append(note_box(
-        "<b>Target platform:</b> Debian 13 (trixie) live system with Linux 6.12 "
-        "and the VESTARA block-layer protection patch, wrapped by a shared Qt 6 "
-        "desktop application and a local-only web dashboard.<br/>"
-        "<b>Repository:</b> CS325L-A-VESTARA (rename pending group number). "
-        "<b>Build:</b> root <font name='Courier'>Makefile</font>.",
-        st, "info",
-    ))
-    story.append(Spacer(1, 0.8 * cm))
-    story.append(P(
-        "Generated from the repository at " +
-        __import__("time").strftime("%Y-%m-%d") +
-        " with ReportLab. All experiment numbers and plots are read from measured "
-        "CSV/PNG files under graphs/.", st, "small"))
-    story.append(PageBreak())
-
-    # ------------------------------------------------------------ contents
-    story.append(P("Contents", st, "h1"))
-    toc = [
-        "1. Project overview and objectives",
-        "2. System architecture, IPC and data model",
-        "3. Member 1 \u2014 verification service, reports and dashboard",
-        "4. Member 2 \u2014 chain of custody, case service and protection control",
-        "5. Member 3 \u2014 evidence acquisition and source identity",
-        "6. Shared Qt 6 GUI, local web dashboard and reports",
-        "7. xv6 teaching-kernel add-on",
-        "8. Extra feature \u2014 session-scoped evidence write protection",
-        "9. M6 experiments: algorithms A/B and measured results",
-        "10. Testing and required key test cases",
-        "11. Specification compliance, limitations and team process",
-        "12. Build, run and repository layout",
-        "Appendix A \u2014 measured environment and artifact index",
-        "Appendix B \u2014 references",
-    ]
-    for item in toc:
-        story.append(Paragraph(item, ParagraphStyle(
-            "toc", parent=st["body"], fontSize=9.6, leading=15.5,
-            alignment=TA_LEFT, spaceAfter=1)))
-    story.append(Spacer(1, 0.4 * cm))
-    story.append(P(
-        "Note on evidence: this report clearly marks what was executed and "
-        "verified in the development environment versus what requires the "
-        "patched Linux 6.12 kernel or other team members' own GitHub accounts.", st, "small"))
-    story.append(PageBreak())
-
-    # ------------------------------------------------------------- 1 overview
-    story.append(P("1. Project overview and objectives", st, "h1"))
-    story.append(P(
-        "VESTARA OS is a compact forensic workstation built for the OS Lab "
-        "semester project. It acquires a source (regular file or block device) "
-        "into a case directory as a raw image, records a hash-linked chain of "
-        "custody in SQLite, periodically verifies that chain with a separate "
-        "process, verifies image digests in parallel threads, and exposes the "
-        "case through a shared Qt 6 desktop GUI, an offline report generator and "
-        "a local-only web dashboard. A combined Linux block-layer/kernel patch "
-        "and an xv6 teaching-kernel add-on demonstrate kernel-level evidence "
-        "protection and in-kernel accounting.", st))
-    story.append(P("Project objectives", st, "h2"))
-    story.extend(bullets([
-        "<b>M1 processes:</b> fork/exec/waitpid between orchestrators and short-lived workers.",
-        "<b>M2 IPC:</b> pipes (P1, P2, P3) plus named FIFOs for evidence requests and custody events.",
-        "<b>M3 signals:</b> clean interruption semantics that never misclassify an operational failure as tampering.",
-        "<b>M4 threads:</b> non-default stack sizes, joined hash threads, detached checkpoint thread, reader/writer acquisition.",
-        "<b>M5 synchronisation:</b> semaphores and mutexes protecting shared results, queues, rings and SQLite state.",
-        "<b>M6 algorithms:</b> A/B comparisons for verification, chain linking and acquisition with measured graphs.",
-        "<b>M7 GUI:</b> member-specific panels in one shared Qt main window plus a web dashboard.",
-        "<b>xv6 syscalls:</b> fcrc, protect and diskreads with kernel tests vcheck, ptest and acqstat.",
-        "<b>Extra feature:</b> session-scoped evidence write protection using a Linux block-layer flag and sysfs, with GUI controls, fail-closed acquisition and a write-attempt experiment.",
-        "<b>Persistence and reporting:</b> SQLite WAL case database, audit events, HTML/JSON reports.",
-    ], st))
-    story.append(Spacer(1, 0.2 * cm))
-    story.append(P("Naming", st, "h2"))
-    story.append(P(
-        "All project artifacts use the VESTARA name: binaries "
-        "<font name='Courier'>vestara</font>, <font name='Courier'>vestara-verify</font>, "
-        "<font name='Courier'>verify_worker</font>, <font name='Courier'>custodyd</font>, "
-        "<font name='Courier'>chain_check</font>, <font name='Courier'>acq_worker</font>, "
-        "<font name='Courier'>protect_ctl</font>, <font name='Courier'>vestara-gui</font>; "
-        "FIFOs <font name='Courier'>evidence.fifo</font> and "
-        "<font name='Courier'>custody.fifo</font>; sysfs attribute "
-        "<font name='Courier'>/sys/block/&lt;disk&gt;/vestara_protected</font>; environment "
-        "variables <font name='Courier'>VESTARA_BIN</font> and "
-        "<font name='Courier'>VESTARA_ROOT</font>; and the web API header "
-        "<font name='Courier'>X-Vestara</font>.", st))
-
-    # --------------------------------------------------------- 2 architecture
-    story.append(PageBreak())
-    story.append(P("2. System architecture, IPC and data model", st, "h1"))
-    story.append(P("2.1 Processes and IPC topology", st, "h2"))
-    diagram = (
-        "  vestara acquire --[P1 pipe: PROGRESS/RESULT]--> acq_worker (algo A|B)\n"
-        "        |\n"
-        "        +--[evidence.fifo: EVIDENCE|...]----------> vestara-verify\n"
-        "        |                                                | fork/exec + P2 pipe\n"
-        "        |                                                v\n"
-        "        |                                          verify_worker (SHA-256 + BLAKE2b-256)\n"
-        "        |\n"
-        "        +--[custody.fifo: EVENT|actor|event|sub|detail]--> custodyd\n"
-        "                                                           | listener thread -> queue (16 slots)\n"
-        "                                                           | main loop -> SQLite journal\n"
-        "                                                           | detached checkpoint thread (256 KiB)\n"
-        "                                                           | fork/exec + P3 pipe\n"
-        "                                                           v\n"
-        "                                                       chain_check (algo A|B)\n"
-        "\n"
-        "  protect_ctl --[sysfs /sys/block/<disk>/vestara_protected]--> kernel block layer\n"
-        "  protect_ctl --[custody.fifo PROTECTION_* event]-------------> custodyd\n"
-    )
-    story.append(P(diagram.replace(" ", "&nbsp;").replace("\n", "<br/>"), st, "code"))
-    story.append(table(
-        ["Mechanism", "Endpoints", "Purpose / record format"],
-        [
-            ["Pipe P1", "acq_worker &rarr; vestara acquire", "PROGRESS|bytes|total; RESULT|OK|sha256|bytes|dest; RESULT|PARTIAL|...; RESULT|FAIL||||error"],
-            ["Pipe P2", "verify_worker &rarr; vestara-verify", "PROGRESS|bytes|total; RESULT|OK|sha256|blake2b|bytes; RESULT|FAIL||||error"],
-            ["Pipe P3", "chain_check &rarr; custodyd", "JSON status {valid, entries, broken_seq, expected, found, tail, algo}"],
-            ["FIFO evidence.fifo", "vestara &rarr; vestara-verify", "EVIDENCE|case-dir|case-id|id|image|size|sha256|status"],
-            ["FIFO custody.fifo", "vestara, vestara-verify, protect_ctl &rarr; custodyd", "EVENT|actor|event|subject|detail"],
-        ],
-        [2.7 * cm, 5.6 * cm, 8.3 * cm], st,
-    ))
-    story.append(P("2.2 Process creation (M1)", st, "h2"))
-    story.extend(bullets([
-        "<b>vestara-verify</b> forks and execs <font name='Courier'>verify_worker</font> once per image and waits with <font name='Courier'>waitpid</font>.",
-        "<b>custodyd</b> forks and execs <font name='Courier'>chain_check</font> once per checkpoint from its detached checkpoint thread and waits with <font name='Courier'>waitpid</font>.",
-        "The <b>vestara</b> CLI forks and execs <font name='Courier'>acq_worker</font> once per source, connects pipe P1 as the worker's fd 3, forwards signals and waits with <font name='Courier'>waitpid</font> (also handled through SIGCHLD).",
-    ], st))
-    story.append(P("2.3 Database schema", st, "h2"))
-    story.append(table(
-        ["Table", "Key columns", "Notes"],
-        [
-            ["cases", "case_id (PK), examiner, created_at, root, chain_algo", "chain_algo A = SHA-256 links, B = BLAKE2b-256 links"],
-            ["evidence", "case_id, id (PK together), label, source, dest, size, status, sha256, verified_sha256, blake2b, acquired_at, verified_at, source_identity, protection", "status: complete, verified, mismatch, failed, partial"],
-            ["custody", "seq (PK autoincrement), case_id, ts, actor, event, subject, detail, prev_hash, hash, algo", "append-only hash-linked journal; index on (case_id, seq)"],
-            ["checkpoints", "id (PK), case_id, ts, entries, chain_hash, result", "periodic and final checkpoint results"],
-            ["protection", "device (PK), state, updated_at", "last recorded protection state per device"],
-        ],
-        [2.3 * cm, 7.6 * cm, 6.7 * cm], st,
-    ))
-    story.append(P(
-        "WAL mode and <font name='Courier'>synchronous=FULL</font> are enabled so an "
-        "acquired image record and its custody event survive a crash. The chain link is "
-        "<font name='Courier'>hash = H(prev_hash | ts | actor | event | subject | detail)</font>, "
-        "with H = SHA-256 (A) or BLAKE2b-256 (B) and 64 zeroes as the first prev_hash. "
-        "On mismatch the actual computed digest is stored in verified_sha256; on operational "
-        "failure verified_sha256 stays empty and only VERIFICATION_FAILED is journaled, so "
-        "reports and the GUI never show an interruption as tampering.", st))
-
-    # --------------------------------------------------------------- member 1
-    story.append(PageBreak())
-    story.append(P("3. Member 1 \u2014 verification service, reports and dashboard (Abdul Sami Umer, 242757)", st, "h1"))
-    story.append(P("3.1 Verification worker", st, "h2"))
-    story.append(P(
-        "<font name='Courier'>verify_worker</font> hashes an image with SHA-256 and "
-        "BLAKE2b-256. Algorithm A performs both in one thread sequentially; algorithm B "
-        "starts two threads, each with a 512 KiB stack "
-        "(<font name='Courier'>pthread_attr_setstacksize</font>), counts completions with "
-        "<font name='Courier'>sem_done</font> and protects the shared result struct with a "
-        "mutex. Threads are joined by the main thread and the worker detects a size change "
-        "while hashing (bytes_sha != bytes_blake). Output on pipe P2 is PROGRESS / RESULT lines. "
-        "SIGINT/SIGTERM flush a failure result and exit 2; SIGPIPE is ignored.", st))
-    story.append(P("3.2 Verification service", st, "h2"))
-    story.append(P(
-        "<font name='Courier'>vestara-verify --db PATH --case ID --evidence-fifo FIFO "
-        "--custody-fifo FIFO [--algo A|B] [--once]</font> reads EVIDENCE requests from "
-        "evidence.fifo, rejects requests for another case, a non-complete status, an unknown "
-        "evidence ID or a missing image, then forks/execs verify_worker and parses pipe P2. "
-        "A matching digest and size records <font name='Courier'>status=verified</font>, "
-        "event EVIDENCE_VERIFIED and exit 0; a mismatch stores the actual digest in "
-        "verified_sha256, records status=mismatch, event VERIFICATION_MISMATCH and exit 1; "
-        "an operational failure records status=failed, an empty verified_sha256, event "
-        "VERIFICATION_FAILED with an 'operational failure: ...' detail and exit 2. "
-        "SIGINT/SIGTERM forward SIGTERM to the running worker and never produce a mismatch; "
-        "SIGPIPE is ignored. <font name='Courier'>vestara verify CASE ID</font> sends the "
-        "request on evidence.fifo, auto-starts the service if needed, and polls SQLite for "
-        "the final state up to --timeout seconds.", st))
-    story.append(P("3.3 Report generator, dashboard and GUI tab", st, "h2"))
-    story.extend(bullets([
-        "<b>Reports</b> (<font name='Courier'>module1-242757/report/report.py</font>): JSON and self-contained HTML with summary, MATCH/MISMATCH evidence table, recomputed chain status, timeline, checkpoints and evidence protection state; user text is HTML-escaped.",
-        "<b>Dashboard</b> (<font name='Courier'>module1-242757/dashboard/server.py</font>): Python stdlib ThreadingHTTPServer bound to 127.0.0.1 only; GET /api/cases, /api/case, /api/progress, /api/report; POST /api/acquire, /api/verify, /api/check, /api/protect, /api/daemon require <font name='Courier'>X-Vestara: 1</font> and a loopback Host header; case lookup rejects unknown names and traversal; responses use X-Content-Type-Options: nosniff.",
-        "<b>Qt tab</b> <i>Member 1 \u00b7 Verification &amp; Reports (242757)</i>: case overview, match/mismatch verdict, digests, event timeline, verify-selected action and HTML report download.",
-        "<b>Protection visibility</b>: protection rows are returned by /api/case, shown in the report and PROTECTION_* events appear in the audit timeline.",
-    ], st))
-    story.append(P("3.4 Tests", st, "h2"))
-    story.append(P(
-        "13 Python unit tests (<font name='Courier'>test_report.py</font>: valid SHA-256 and "
-        "BLAKE2b chains, wrong algorithm, changed detail, missing link, HTML escaping, broken "
-        "chain display, database report build; <font name='Courier'>test_server.py</font>: "
-        "loopback-only bind, external bind rejection, case list/resolution, traversal rejection, "
-        "POST guard). Integration suite sections: verification service and CLI, tamper "
-        "detection (truncate &rarr; mismatch), interrupted verification &rarr; operational "
-        "failure, reports, dashboard API. xv6 vcheck passes in QEMU.", st))
-
-    # --------------------------------------------------------------- member 2
-    story.append(PageBreak())
-    story.append(P("4. Member 2 \u2014 chain of custody, case service and protection control (Abdul Hannan Muzaffar, 242709)", st, "h1"))
-    story.append(P("4.1 Case database and hash-linked journal", st, "h2"))
-    story.append(P(
-        "<font name='Courier'>db.c/.h</font> implements the SQLite schema and the chain "
-        "functions. <font name='Courier'>db_append_event()</font> reads the previous tail "
-        "hash, computes the new link with the case algorithm and inserts inside a "
-        "transaction with synchronous=FULL. <font name='Courier'>db_chain_verify()</font> "
-        "recomputes every link from the first row and reports the first broken sequence, "
-        "expected hash and found hash. It supports SHA-256 (A) and BLAKE2b-256 (B) links.", st))
-    story.append(P("4.2 Custody daemon", st, "h2"))
-    story.append(P(
-        "<font name='Courier'>custodyd</font> listens on custody.fifo through a listener "
-        "thread that reads EVENT lines and pushes them into a bounded 16-slot queue. Two "
-        "semaphores (<font name='Courier'>sem_pending</font>, <font name='Courier'>sem_qspace</font>) "
-        "plus a queue mutex implement the producer/consumer handoff; a database/journal "
-        "mutex serialises appends and tail reads. A detached checkpoint thread with a "
-        "256 KiB stack runs every --interval seconds: it forks and execs "
-        "<font name='Courier'>chain_check --db ... --case ... --algo ... --json</font>, reads "
-        "the child output through pipe P3, waits with waitpid, stores a checkpoint row "
-        "(time, entry count, tail hash, result) and logs it. On SIGTERM/SIGINT the daemon "
-        "drains pending FIFO events, commits the queue and writes a final checkpoint before "
-        "closing the database. SIGUSR1 logs the current journal entry count and tail hash; "
-        "SIGPIPE is ignored.", st))
-    story.append(P("4.3 Chain checker and protection control", st, "h2"))
-    story.extend(bullets([
-        "<b>chain_check</b> recomputes the chain with --algo A|B (default: case algorithm) and prints CHAIN|valid|... (exit 0), CHAIN|broken|seq|expected|found|algo=... (exit 1) or exits 2 on error; --json for machine consumption.",
-        "<b>protect_ctl</b> (<font name='Courier'>[--db PATH --case ID] &lt;device&gt; on|off|status</font>) writes or reads <font name='Courier'>/sys/block/&lt;disk&gt;/vestara_protected</font>, resolves partitions to their whole disk, updates the protection table and sends PROTECTION_ON/OFF/STATUS events on custody.fifo. Without the kernel patch it prints PROTECT|&lt;dev&gt;|unsupported|... and exits 1.",
-        "<b>Kernel patch</b> (extra-feature/kernel/vestara-protect.patch): extends struct gendisk with bool vestara_protected, exports the RW sysfs attribute in block/genhd.c, makes write-open, write_iter and fallocate return -EROFS in block/fops.c, and rejects discard/zeroout/zone-reset in block/ioctl.c while protected. Partitions consult the whole-disk flag.",
-    ], st))
-    story.append(P("4.4 GUI tab and xv6", st, "h2"))
-    story.append(P(
-        "Qt tab <i>Member 2 \u00b7 Custody &amp; Protection (242709)</i>: case list, custody "
-        "history table, chain valid/broken label with a re-check button, last checkpoint "
-        "time/result and checkpoint history, protection table with Status / Protect / "
-        "Unprotect buttons, and a start-daemon action. The xv6 syscall "
-        "<font name='Courier'>protect(path)</font> records an inode number in a "
-        "spinlock-protected table; sys_write, sys_open(O_TRUNC) and sys_unlink return -1 for "
-        "protected inodes; ptest verifies it in QEMU.", st))
-    story.append(P("4.5 Tests", st, "h2"))
-    story.append(P(
-        "Integration sections: custodyd FIFO round-trip + SIGUSR1; custodyd SIGTERM during a "
-        "25-event burst writes a final checkpoint matching the total entry count, and the "
-        "chain stays valid after daemon restart; tampered database copy &rarr; CHAIN|broken|2|...; "
-        "protect_ctl unsupported path; xv6 ptest: PASS. patches/member2.patch applies to "
-        "pristine xv6 and builds/passes.", st))
-
-    # --------------------------------------------------------------- member 3
-    story.append(PageBreak())
-    story.append(P("5. Member 3 \u2014 evidence acquisition and source identity (Muhammad Ahmed, 242727)", st, "h1"))
-    story.append(P("5.1 CLI orchestrator", st, "h2"))
-    story.append(P(
-        "<font name='Courier'>vestara</font> is the user-facing CLI: init, acquire, verify, "
-        "verify-service, daemon, custody-check, status, report, protect, dashboard and gui. "
-        "It locates sibling binaries next to itself. For acquisition it validates the "
-        "destination, source type and identity, checks block-device protection, creates the "
-        "runtime FIFOs, forks/execs acq_worker with pipe P1 on fd 3, installs SIGINT/SIGTERM "
-        "forwarding and a SIGCHLD reaper, streams PROGRESS lines into stdout and "
-        "runtime/progress.json, then records the evidence row, the custody event, and sends "
-        "an EVIDENCE request to evidence.fifo unless --no-verify is set.", st))
-    story.append(P("5.2 Acquisition algorithms", st, "h2"))
-    story.extend(bullets([
-        "<b>Algorithm A</b> (<font name='Courier'>run_single</font>): one thread reads the source and writes the destination in a loop while hashing with SHA-256.",
-        "<b>Algorithm B</b>: a reader thread with a 1 MiB stack (<font name='Courier'>pthread_attr_setstacksize</font>) fills a ring buffer of 4 slots x 1 MiB; a writer thread (main) drains it and updates the SHA-256 context. <font name='Courier'>sem_empty</font> (initialised to slot count) and <font name='Courier'>sem_full</font> (0) count free/filled slots; a mutex guards ring indices, byte counter and error state. Both threads are joined.",
-        "<b>Outcomes</b>: complete &rarr; destination image, status=complete, event EVIDENCE_ACQUIRED, output ACQUIRED|id|sha256|bytes|dest, exit 0. SIGINT/SIGTERM during acquisition forwards SIGTERM to the worker; the worker stops, fsyncs and closes the file, renames it to &lt;dest&gt;.partial, emits RESULT|PARTIAL; the CLI records status=partial, event ACQUISITION_PARTIAL, prints ACQUIRE-PARTIAL|... and exits 2, leaving no complete .raw image.",
-    ], st))
-    story.append(P("5.3 Source identity, collisions and protection check", st, "h2"))
-    story.append(P(
-        "<font name='Courier'>identity.c</font> resolves the source to its canonical real path "
-        "and records source_identity (type, path, size, protection state). Acquisition rejects "
-        "missing paths, unsupported source types (directories, FIFOs, sockets) and any "
-        "destination that resolves to the same inode as the source, including destination "
-        "symlinks to the source, source symlinks/hard links to an existing destination, "
-        "relative paths through symlinked directories and symlinked evidence directories. "
-        "The worker repeats the same-file check as defence in depth. For block-device sources "
-        "the CLI reads /sys/block/&lt;disk&gt;/vestara_protected before opening the device: "
-        "a missing attribute or value 0 refuses acquisition (fail closed) unless the test-only "
-        "--allow-unprotected flag is given.", st))
-    story.append(P("5.4 GUI tab, experiments and xv6", st, "h2"))
-    story.append(P(
-        "Qt tab <i>Member 3 \u00b7 Acquisition (242727)</i>: source selector with identity and "
-        "protection state, destination path, evidence ID/label/algorithm, start button, "
-        "progress bar with bytes copied, status (complete/failed/partial) and recent "
-        "acquisition history. The member also authored the experiment harness in graphs/ "
-        "(Section 9). The xv6 syscall <font name='Courier'>diskreads()</font> returns a "
-        "counter incremented under bcache.lock whenever bread() misses the buffer cache; "
-        "acqstat exercises it. Tests: acquisition A/B identical images, metadata/identity, "
-        "SIGINT partial handling, direct worker SIGTERM partial handling, interrupted "
-        "verification operational failure; source identity suite.", st))
-
-    # --------------------------------------------------------------- gui/web
-    story.append(PageBreak())
-    story.append(P("6. Shared Qt 6 GUI, local web dashboard and reports", st, "h1"))
-    story.append(P(
-        "The shared Qt 6 application lives in app/ with vestara.pro, a main window "
-        "(mainwindow.cpp/.h) and three member tabs (verificationtab, custodytab, "
-        "acquisitiontab). The main window discovers the vestara binary (VESTARA_BIN or "
-        "sibling paths), lists case directories under --cases-root / VESTARA_ROOT, refreshes "
-        "case state and switches between tabs. A --selftest option constructs the window, "
-        "processes events briefly and exits, allowing headless CI checks via "
-        "QT_QPA_PLATFORM=offscreen.", st))
-    story.append(table(
-        ["Member tab", "Panels required by the specification", "Implementation"],
-        [
-            ["Member 1 (242757)", "Overview, match/mismatch, timeline, report download", "Overview label, verdict label, evidence table with Verify button, event timeline table, Download HTML report button"],
-            ["Member 2 (242709)", "Case list, custody history, chain valid/broken, last checkpoint time + result", "Case combo/refresh, custody history table, chain status + re-check, last checkpoint labels, checkpoint table, protection table with Status/Protect/Unprotect"],
-            ["Member 3 (242727)", "Source identity + destination, progress bar + bytes, status complete/failed/partial", "Source/destination fields, identity label, protection toggle, progress bar, bytes label, status label, history table"],
-        ],
-        [2.6 * cm, 6.4 * cm, 7.6 * cm], st,
-    ))
-    story.append(P("Web dashboard", st, "h2"))
-    story.append(P(
-        "Because the specification also refers to a web dashboard, the project provides a "
-        "local-only stdlib web UI in addition to the Qt app. It binds 127.0.0.1, rejects any "
-        "external bind argument, enforces a loopback Host header on POST, requires the "
-        "X-Vestara: 1 header for state-changing calls, resolves cases safely (no path "
-        "traversal) and returns JSON from the backend services. Tests exercise GET/POST "
-        "paths, download headers and rejection of bad requests.", st))
-    story.append(P("Offline reports", st, "h2"))
-    story.append(P(
-        "The report generator reads SQLite directly, so it works even when services are "
-        "stopped. It recomputes the custody chain with the case algorithm instead of "
-        "trusting stored results, labels evidence MATCH/MISMATCH/PARTIAL/FAILED, lists the "
-        "timeline and checkpoints, and shows evidence protection state. All user-provided "
-        "strings are escaped in HTML output.", st))
-
-    # ------------------------------------------------------------------- xv6
-    story.append(PageBreak())
-    story.append(P("7. xv6 teaching-kernel add-on", st, "h1"))
-    story.append(P(
-        "The xv6/ directory is an imported copy of mit-pdos/xv6-public (base commit "
-        "<i>xv6: original source</i>) with a shared add-on implementing one syscall per "
-        "member. Patches are provided per member and combined under patches/.", st))
-    story.append(table(
-        ["Syscall", "Owner", "Kernel implementation", "Test"],
-        [
-            ["int fcrc(char *path, uint *crc)", "Member 1", "fcrc.c walks the inode via readi(), computes IEEE CRC32 in kernel and copies it out with copyout()", "vcheck README / vcheck cat prints vcheck: PASS"],
-            ["int protect(char *path)", "Member 2", "protect.c stores inode number in spinlock-protected table; sys_write, sys_open(O_TRUNC), sys_unlink return -1 for protected inodes", "ptest prints ptest: PASS"],
-            ["int diskreads(void)", "Member 3", "bio.c increments counter under bcache.lock on each bread() cache miss; syscall returns it", "acqstat prints acqstat: PASS"],
-        ],
-        [3.6 * cm, 1.9 * cm, 7.3 * cm, 3.8 * cm], st,
-    ))
-    story.append(P(
-        "Patches use a/xv6/... and b/xv6/... prefixes. patches/combined.patch is verified by "
-        "git apply -R --check against the integrated tree; each member patch was applied to a "
-        "clean xv6 copy, built with gcc-multilib and passed its test in QEMU. The automated "
-        "runner tests/run_xv6_tests.sh builds xv6 if needed, boots qemu-system-i386 "
-        "-nographic and drives the commands through tests/xv6_qemu.py. The final run printed "
-        "ALL XV6 TESTS PASSED.", st))
-
-    # ------------------------------------------------------------ extra feature
-    story.append(P("8. Extra feature \u2014 session-scoped evidence write protection", st, "h1"))
-    story.append(P(
-        "The extra feature lets an examiner protect a block device for the analysis session. "
-        "A software flag in the Linux block layer marks the device read-only: while set, "
-        "every write path on the device (and its partitions) is rejected. This is explicitly "
-        "software protection, not a hardware write blocker; it does not stop DMA or physical "
-        "tampering.", st))
-    story.append(P("8.1 Kernel mechanism (Linux 6.12 / Debian 13)", st, "h2"))
-    story.extend(bullets([
-        "struct gendisk gains bool vestara_protected (include/linux/blkdev.h).",
-        "block/genhd.c exports RW sysfs attribute vestara_protected, visible as /sys/block/&lt;disk&gt;/vestara_protected (accepts 0/1).",
-        "block/fops.c returns -EROFS for write-open, write_iter and fallocate while protected.",
-        "block/ioctl.c rejects discard, zeroout and zone-reset ioctls while protected; partitions check the whole-disk flag.",
-        "extra-feature/live-build/ contains build-kernel.sh, build-live.sh, a package list and README to build the patched kernel and a Debian 13 live image with live-build.",
-    ], st))
-    story.append(P("8.2 Userspace integration", st, "h2"))
-    story.extend(bullets([
-        "<b>protect_ctl / vestara protect</b> toggles/reads the sysfs flag, updates the protection table and journals audit events.",
-        "<b>GUI</b> Custody &amp; Protection tab offers Status / Protect / Unprotect; acquisition tab shows source protection state; web dashboard exposes /api/protect and reports protection rows.",
-        "<b>Report</b> lists evidence protection state and the timeline includes protection events.",
-        "<b>Acquisition fails closed</b>: block-device sources are refused before open if /sys/block/&lt;disk&gt;/vestara_protected is missing or 0 (unless test-only --allow-unprotected).",
-    ], st))
-    story.append(P("8.3 Write-attempt experiment", st, "h2"))
-    story.append(P(
-        "extra-feature/experiment/protection_test.sh creates a scratch loop device and runs "
-        "write(), dd, mkfs.ext4 and BLKDISCARD twice: unprotected (flag 0) and protected "
-        "(flag 1), writing rows attempt,protection,result,detail to a CSV. "
-        "graphs/experiment.py --only-protection renders the 8-cell matrix PNG from that CSV. "
-        "The helper programs attempt_write.c and attempt_discard.c compile cleanly and the "
-        "script passes bash syntax checks.", st))
-    story.append(note_box(
-        "<b>Validation status (honest):</b> the kernel patch was checked with "
-        "<font name='Courier'>git apply --check</font> against Linux 6.12 sources and reviewed "
-        "for the relevant block-layer paths, but a full kernel build, live boot and the "
-        "8-cell protection matrix were <b>not executed</b> in the development environment "
-        "(no booted patched kernel). Run the two commands from Section 8.3 on the patched "
-        "live system to produce and commit graphs/protection_experiment.csv and "
-        "graphs/protection_matrix.png. The matrix is therefore not plotted in this report.", st, "warn"))
-
-    # ------------------------------------------------------------ experiments
-    story.append(PageBreak())
-    story.append(P("9. M6 experiments: algorithms A/B and measured results", st, "h1"))
-    if env:
-        story.append(P("Measured environment (graphs/environment.txt)", st, "h2"))
-        env_rows = []
-        for ln in env[:12]:
-            if ":" in ln:
-                k, v = ln.split(":", 1)
-                env_rows.append([k.strip().replace("_", " "), v.strip()])
-        story.append(table(["Property", "Value"], env_rows, [4.2 * cm, 12.4 * cm], st))
-    story.append(P(
-        "Method: deterministic pseudorandom sources are warmed into the page cache, a "
-        "warm-up run is discarded, then 5 measured runs per point alternate A/B order; "
-        "graphs plot the median and raw runs are kept in the CSVs. Data lives on tmpfs "
-        "(/dev/shm) when enough space is available to avoid WSL2 virtual-disk fsync stalls. "
-        "Every value below is read from the committed CSV files by report/build_report.py.", st))
-
-    story.append(P("9.1 Verification time vs image size (A sequential vs B parallel two-thread)", st, "h2"))
-    rows = []
-    for size, vals in verify.items():
-        a, b = vals.get("A"), vals.get("B")
-        if a and b:
-            rows.append([f"{size:g}", fmt(a, 4), fmt(b, 4), f"{a / b:.2f}\u00d7"])
-    if rows:
-        story.append(table(
-            ["Image (MiB)", "A sequential (s)", "B parallel (s)", "A/B speed-up"],
-            rows, [3.4 * cm, 4.3 * cm, 4.3 * cm, 4.6 * cm], st, align_right={0, 1, 2, 3},
-        ))
-    story.extend(image_or_note(GRAPHS / "verify_time.png",
-                 "Figure 1 \u2014 verification wall time vs image size (median of 5 runs; raw: graphs/verify_results.csv).", st))
-    story.append(P(
-        "Parallel hashing is consistently ~1.3\u20131.4\u00d7 faster because SHA-256 and "
-        "BLAKE2b-256 are independent reads of the same image and run on separate cores.", st))
-
-    story.append(P("9.2 Chain verification time vs journal entries (A SHA-256 links vs B BLAKE2b-256 links)", st, "h2"))
-    rows = []
-    for entries, vals in chain.items():
-        a, b = vals.get("A"), vals.get("B")
-        if a and b:
-            rows.append([f"{int(entries):,}", fmt(a, 2), fmt(b, 2), f"{a / b:.2f}\u00d7"])
-    if rows:
-        story.append(table(
-            ["Journal entries", "A SHA-256 links (ms)", "B BLAKE2b links (ms)", "A/B speed-up"],
-            rows, [3.4 * cm, 4.3 * cm, 4.3 * cm, 4.6 * cm], st, align_right={0, 1, 2, 3},
-        ))
-    story.extend(image_or_note(GRAPHS / "chain_time.png",
-                 "Figure 2 \u2014 chain_check wall time vs journal entries (median of 5 runs; raw: graphs/chain_results.csv).", st))
-    story.append(P(
-        "At small journals the fixed SQLite open/scan cost dominates; from about 5,000 "
-        "entries the per-link hash cost dominates and BLAKE2b-256 links are ~1.3\u00d7 faster. "
-        "Databases are generated with the production db_append_event path.", st))
-
-    story.append(PageBreak())
-    story.append(P("9.3 Acquisition time vs source size (A single-thread loop vs B reader/writer ring buffer)", st, "h2"))
-    rows = []
-    for size, vals in acq.items():
-        a, b = vals.get("A"), vals.get("B")
-        if a and b:
-            rows.append([f"{size:g}", fmt(a, 4), fmt(b, 4), f"{a / b:.2f}\u00d7"])
-    if rows:
-        story.append(table(
-            ["Source (MiB)", "A single thread (s)", "B reader/writer (s)", "A/B speed-up"],
-            rows, [3.4 * cm, 4.3 * cm, 4.3 * cm, 4.6 * cm], st, align_right={0, 1, 2, 3},
-        ))
-    story.extend(image_or_note(GRAPHS / "acquisition_time.png",
-                 "Figure 3 \u2014 acquisition wall time vs source size (median of 5 runs; raw: graphs/acquisition_results.csv).", st))
-    story.append(P(
-        "Acquisition is dominated by memory copy and page-cache I/O, so the threaded ring "
-        "buffer yields only a small gain (up to ~10% at 128 MiB). The ring buffer primarily "
-        "satisfies the M4/M5 thread, semaphore and mutex requirements; the report states this "
-        "measured result honestly.", st))
-    story.append(note_box(
-        "Reproduce with <font name='Courier'>make experiments</font> (or "
-        "<font name='Courier'>bash graphs/run_experiments.sh --reps 3</font>). Requirements: "
-        "Linux, gcc, sqlite3, Python 3 with matplotlib. <b>Protection matrix:</b> pending on "
-        "patched kernel (Section 8).", st, "info"))
-
-    # ----------------------------------------------------------------- tests
-    story.append(PageBreak())
-    story.append(P("10. Testing and required key test cases", st, "h1"))
-    story.append(P(
-        "Automated suites run with <font name='Courier'>make test</font> (integration shell "
-        "suite, 13 Python unit tests, source-identity suite) and <font name='Courier'>make "
-        "xv6-test</font> (QEMU). Tests use temporary directories and never write to a real "
-        "block device or external network.", st))
-    story.append(table(
-        ["#", "Required test case", "Assertion in the suite", "Result"],
-        [
-            ["1", "Unchanged verification &rarr; match + audit event", "EV-A/EV-B verified; two EVIDENCE_VERIFIED rows; digests match Python hashlib", "Passed"],
-            ["2", "Truncate then verify &rarr; mismatch / not accepted", "Exit 1, status=mismatch, verified_sha256 = actual truncated digest, event VERIFICATION_MISMATCH", "Passed"],
-            ["3", "Write to protected device &rarr; rejected + sysfs protected", "extra-feature/experiment/protection_test.sh 8-cell matrix (write, dd, mkfs, discard x protected/unprotected)", "Not run here: needs patched kernel"],
-            ["4", "SIGTERM custodyd during journal write &rarr; final checkpoint, valid after restart", "25-event burst, final checkpoint entries=count result=valid, daemon restart, custody-check exit 0", "Passed"],
-            ["5", "Acquire to valid destination &rarr; image + identity/metadata", "cmp images A/B with source, canonical source_identity, size/status/digest/protection fields, progress.json", "Passed"],
-            ["6", "Ctrl+C during acquisition &rarr; .partial, never complete", "CLI exits 2, no final .raw, *.raw.partial exists, status=partial, ACQUISITION_PARTIAL; direct worker SIGTERM also produces .partial", "Passed"],
-        ],
-        [0.7 * cm, 4.6 * cm, 8.1 * cm, 3.2 * cm], st,
-    ))
-    story.append(P("Additional coverage", st, "h2"))
-    story.extend(bullets([
-        "<b>Repository/layout:</b> required paths exist; .gitignore contains all mandated patterns; combined.patch reverse-applies to xv6/.",
-        "<b>Case init:</b> case.db and FIFOs created; conflicting case ID rejected with clear message and no second case.",
-        "<b>verify_worker:</b> both algorithms match Python hashlib SHA-256 and BLAKE2b-256.",
-        "<b>custodyd:</b> FIFO event round-trip, SIGUSR1 log, periodic checkpoints, tampered DB breaks chain at seq 2.",
-        "<b>Verification interruption:</b> SIGTERM to vestara-verify while hashing a 256 MiB image records status=failed, empty verified_sha256, VERIFICATION_FAILED with operational failure detail, zero mismatch events; chain valid.",
-        "<b>Dashboard:</b> loopback-only, X-Vestara POST guard, traversal/unknown 404, report download headers.",
-        "<b>Protection interface (unpatched):</b> protect_ctl unsupported exit 1; unprotected block device refused before open, no image created.",
-        "<b>Source identity:</b> symlink/hard-link collisions, relative paths, unsupported types, direct worker same-file refusal.",
-        "<b>xv6:</b> vcheck README, vcheck cat, ptest, acqstat all PASS in QEMU.",
-        "<b>GUI:</b> headless --selftest prints VESTARA-GUI-SELFTEST OK.",
-    ], st))
-
-    # ------------------------------------------------------------- compliance
-    story.append(P("11. Specification compliance, limitations and team process", st, "h1"))
-    story.append(P("11.1 Compliance summary", st, "h2"))
-    story.append(table(
-        ["Area", "Requirement / feature", "Status"],
-        [
-            ["Layout", "README, Makefile, app/*.pro, module1-242757, module2-242709, module3-242727, extra-feature, xv6, patches/{member1,member2,member3,combined}.patch, graphs, report PDF, .gitignore patterns", "Complete"],
-            ["M1", "fork/exec/waitpid for verify_worker, chain_check, acq_worker", "Complete, tested"],
-            ["M2", "P1/P2/P3 pipes; evidence.fifo and custody.fifo; EVIDENCE/EVENT formats", "Complete, tested"],
-            ["M3", "Signal forwarding, operational failure semantics, final checkpoint, SIGUSR1, SIGPIPE, SIGCHLD, .partial", "Complete, tested"],
-            ["M4", "512 KiB hash threads, 256 KiB detached checkpoint thread, 1 MiB reader thread", "Complete, tested"],
-            ["M5", "sem_done+mutex, sem_pending/qspace+journal/DB mutex, sem_empty/full+ring mutex", "Complete"],
-            ["M6", "A/B algorithms and three measured experiments with charts", "Complete: real data in graphs/"],
-            ["M7", "Qt shared window + member tabs + local web dashboard", "Complete (selftest/API tested)"],
-            ["xv6", "fcrc/vcheck, protect/ptest, diskreads/acqstat + patches", "Complete, QEMU-tested"],
-            ["Extra", "Linux 6.12 flag + sysfs + GUI controls + fail-closed acquisition + experiment", "Implemented; live kernel/ISO validation pending"],
-            ["Target", "Debian 13 live image build scripts", "Provided; build not run here"],
-            ["Git/process", "Members' own commits, repo rename with group number, push, tag final-submission, zip with .git, submission", "Pending team actions (see submission checklist)"],
-        ],
-        [2.1 * cm, 10.6 * cm, 3.9 * cm], st,
-    ))
-    story.append(P("11.2 Honest limitations", st, "h2"))
-    story.extend(bullets([
-        "The Linux 6.12 kernel patch was apply-checked and reviewed but not built, booted or exercised on real block-device writes in this environment; the protection CSV/png and live ISO remain target-machine tasks.",
-        "Software write protection is not a hardware write blocker; it cannot stop bus-master DMA, a device ignoring the flag, or physical tampering.",
-        "The dashboard is single-examiner, has no login, and binds to 127.0.0.1 only; it must not be exposed to a network.",
-        "Block-device acquisition requires the patched kernel; regular-file acquisition works without it.",
-        "In this environment only Muhammad Ahmed's git identity was available. Integration commits were authored by Muhammad Ahmed; Members 1 and 2 must add commits from their own accounts (no fabricated authors/dates).",
-    ], st))
-    story.append(P("11.3 Team process requirements", st, "h2"))
-    story.append(P(
-        "Course rules require each member to commit their own module folder from their own "
-        "GitHub account in small logical commits, without force-pushing, rewriting history, "
-        "deleting the repository, or faking author/dates. Before submission the team must: "
-        "rename the repo to CS325L-A-&lt;group no&gt;-VESTARA; have Members 1 and 2 commit "
-        "from their accounts; push normally; verify contributor history; tag the final commit "
-        "final-submission; create a zip that includes .git; and submit the commit hash, repo "
-        "link and this PDF. Detailed commands are in docs/submission-checklist.md and "
-        "handoffs/.", st))
-
-    # --------------------------------------------------------- build/layout
-    story.append(PageBreak())
-    story.append(P("12. Build, run and repository layout", st, "h1"))
-    layout = (
-        "README.md  Makefile  .gitignore  .github/workflows/ci.yml\n"
-        "app/                 shared Qt 6 main window + three tabs (vestara.pro)\n"
-        "common/              helpers, FIFO protocol, SHA-256, BLAKE2b-256\n"
-        "module1-242757/      verify_worker, vestara_verify, report, dashboard, tests\n"
-        "module2-242709/      db, custodyd, chain_check, protect_ctl\n"
-        "module3-242727/      vestara CLI, acq_worker, identity\n"
-        "extra-feature/       kernel patch, experiment, live-build scripts, README\n"
-        "xv6/                 mit-pdos/xv6-public + fcrc/protect/diskreads add-on\n"
-        "patches/             member1.patch, member2.patch, member3.patch, combined.patch\n"
-        "graphs/              experiment harness, real CSVs, environment.txt, PNG charts\n"
-        "report/              VESTARA-OS-Report.pdf, build_report.py, README.md\n"
-        "tests/               integration, source identity, xv6 QEMU runner\n"
-        "docs/                architecture, protocol, experiments, test cases, compliance, checklist\n"
-        "handoffs/            ownership notes for Members 1 and 2\n"
-    )
-    story.append(P(layout.replace(" ", "&nbsp;").replace("\n", "<br/>"), st, "code"))
-    build_steps = (
-        "make                 # userspace binaries in build/ + Qt GUI if qmake6 is present\n"
-        "make test            # integration shell suite + 13 Python tests + identity suite\n"
-        "make xv6-test        # builds xv6 if needed, runs vcheck/ptest/acqstat in QEMU\n"
-        "make experiments     # reruns M6 experiments, regenerates graphs/*.csv and *.png\n"
-        "make gui             # builds build/vestara-gui from app/vestara.pro\n"
-        "QT_QPA_PLATFORM=offscreen build/vestara-gui --selftest\n"
-        "\n"
-        "build/vestara init cases/CASE-2026-001 --case-id CASE-2026-001 --examiner \"A. Examiner\"\n"
-        "build/vestara daemon cases/CASE-2026-001 --interval 30 &\n"
-        "build/vestara acquire cases/CASE-2026-001 /evidence/source.raw --id EV-001 --algo B\n"
-        "build/vestara verify cases/CASE-2026-001 EV-001\n"
-        "build/vestara custody-check cases/CASE-2026-001\n"
-        "build/vestara report cases/CASE-2026-001 --format html --out report.html\n"
-        "build/vestara dashboard --cases-root cases --port 8484   # http://127.0.0.1:8484\n"
-    )
-    story.append(P("Build and quick start", st, "h2"))
-    story.append(P(build_steps.replace(" ", "&nbsp;").replace("\n", "<br/>"), st, "code"))
-    story.append(P("Requirements", st, "h2"))
-    story.append(P(
-        "Linux/WSL with gcc, make, libsqlite3-dev, python3. Optional: qmake6 + Qt 6 widget "
-        "development packages for the GUI, qemu-system-x86 and gcc-multilib for xv6, "
-        "python3-matplotlib for experiments, python3-reportlab for regenerating this PDF.",
-        st))
-    story.append(P("Measured tests executed in this environment", st, "h2"))
-    story.extend(bullets([
-        "make bins test-bins &rarr; clean build.",
-        "tests/run_tests.sh &rarr; ALL TESTS PASSED.",
-        "module1-242757/tests unittest discovery &rarr; 13 tests OK.",
-        "tests/test_source_identity.sh &rarr; SOURCE IDENTITY TESTS PASSED.",
-        "tests/run_xv6_tests.sh &rarr; ALL XV6 TESTS PASSED (vcheck README, vcheck cat, ptest, acqstat).",
-        "make gui + offscreen --selftest &rarr; VESTARA-GUI-SELFTEST OK.",
-        "make experiments &rarr; 50 runs per experiment (5 sizes x 2 algorithms x 5 reps; 5 journal sizes x 2 x 5) written with real timings.",
-    ], st))
-
-    # --------------------------------------------------------------- appendix
-    story.append(PageBreak())
-    story.append(P("Appendix A \u2014 measured environment and artifact index", st, "h1"))
-    if env:
-        story.append(P("graphs/environment.txt", st, "h2"))
-        for ln in env:
-            story.append(P(ln.replace("&", "&amp;").replace("<", "&lt;"), st, "small"))
-        story.append(Spacer(1, 0.3 * cm))
-    story.append(P("Artifacts in the repository", st, "h2"))
-    story.append(table(
-        ["Artifact", "Purpose"],
-        [
-            ["graphs/verify_results.csv, verify_time.png", "Verification experiment raw runs and chart"],
-            ["graphs/chain_results.csv, chain_time.png", "Chain check experiment raw runs and chart"],
-            ["graphs/acquisition_results.csv, acquisition_time.png", "Acquisition experiment raw runs and chart"],
-            ["graphs/environment.txt", "Machine/kernel/compiler/cache/timing record"],
-            ["graphs/experiment.py, gen_journal.c, run_experiments.sh", "Experiment harness and DB generator"],
-            ["test-cases / docs", "docs/test-cases.md, docs/spec-compliance.md, docs/submission-checklist.md"],
-            ["patches/*.patch", "xv6 syscall patches per member and combined"],
-            ["extra-feature/kernel/vestara-protect.patch", "Linux 6.12 block-layer protection patch"],
-            ["extra-feature/live-build/*", "Debian 13 live image and kernel build scripts"],
-            ["report/VESTARA-OS-Report.pdf", "This report"],
-        ],
-        [7.0 * cm, 9.6 * cm], st,
-    ))
-    story.append(P("Appendix B \u2014 references", st, "h1"))
-    story.extend(bullets([
-        "MIT PDOS, xv6-public teaching operating system (https://github.com/mit-pdos/xv6-public).",
-        "Linux kernel 6.12 block layer: struct gendisk, block/genhd.c, block/fops.c, block/ioctl.c, sysfs attribute conventions.",
-        "NIST FIPS 180-4 (SHA-256); RFC 7693 (BLAKE2b); IEEE 802.3 CRC-32.",
-        "SQLite documentation: WAL mode, synchronous pragma, transactions.",
-        "Debian live-build manual (Debian 13 / trixie).",
-        "Qt 6 Widgets documentation; Python standard library http.server, sqlite3, hashlib.",
-        "OS Lab semester project specification PDF and VESTARA OS specification document (course material).",
-    ], st))
-    story.append(Spacer(1, 0.5 * cm))
-    story.append(P(
-        "End of report. Team contributions are listed on the cover; commit ownership and "
-        "remaining submission steps are tracked in CONTRIBUTORS.md and "
-        "docs/submission-checklist.md.", st, "small"))
-
-    # build
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    doc = SimpleDocTemplate(
-        str(out_path), pagesize=A4,
-        leftMargin=1.7 * cm, rightMargin=1.7 * cm,
-        topMargin=1.75 * cm, bottomMargin=1.7 * cm,
-        title="VESTARA OS - OS Lab Semester Project Report",
-        author="VESTARA OS Team: Abdul Sami Umer (242757), Abdul Hannan Muzaffar (242709), Muhammad Ahmed (242727)",
-        subject="Forensic acquisition, chain of custody, verification, protection",
-    )
-    doc.build(story, onFirstPage=page_decor, onLaterPages=page_decor)
-    print(f"wrote {out_path} ({out_path.stat().st_size} bytes)")
+def page(cv, doc):
+    w, _ = A4
+    cv.setStrokeColor(LINE), cv.setLineWidth(.5), cv.line(2 * cm, 1.55 * cm, w - 2 * cm, 1.55 * cm)
+    cv.setFont(F, 8), cv.setFillColor(MUTED)
+    cv.drawString(2 * cm, 1.1 * cm, "ALETHEIA OS: Semester Project Report")
+    cv.drawRightString(w - 2 * cm, 1.1 * cm, str(doc.page))
 
 
-def main(argv: list[str]) -> int:
+def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out", default=str(ROOT / "report" / "VESTARA-OS-Report.pdf"))
-    args = ap.parse_args(argv)
-    try:
-        import reportlab  # noqa: F401
-    except ImportError:
-        print("reportlab missing: apt-get install python3-reportlab", file=sys.stderr)
-        return 2
-    build(Path(args.out).resolve())
+    ap.add_argument("--out", default=str(ROOT / "report" / "ALETHEIA-OS-Report.pdf"))
+    ap.add_argument("--diagram")
+    args = ap.parse_args()
+    fonts()
+    styles()
+    if args.diagram:
+        cv = pdfcanvas.Canvas(args.diagram, pagesize=(W + 12, 336))
+        cv.translate(6, 3)
+        architecture(cv)
+        cv.save()
+        return 0
+    doc = Doc(args.out, pagesize=A4, title="ALETHEIA OS: Semester Project Report",
+              author="Abdul Sami Umer, Abdul Hannan Muzaffar, Muhammad Ahmed",
+              subject="CS-325L Operating Systems Lab")
+    frame = Frame(2 * cm, 1.8 * cm, W, A4[1] - 3.6 * cm, 0, 0, 0, 0)
+    doc.addPageTemplates([PageTemplate("cover", [frame], onPage=cover), PageTemplate("body", [frame], onPage=page)])
+    doc.multiBuild(story())
+    print("wrote", args.out)
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    raise SystemExit(main())
