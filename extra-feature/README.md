@@ -1,110 +1,88 @@
-# Extra feature — session-scoped evidence write protection
+# Extra feature: session-scoped evidence write protection
 
-## What it is
+ALETHEIA OS adds a **software** write-protection flag to the Linux 6.12 block
+layer. While the flag is set on a disk, the kernel lets no write reach it or
+any of its partitions.
 
-VESTARA OS adds a **software** write-protection flag to the Linux block layer
-(target: Debian 13, kernel 6.12).  An examiner can mark an evidence block
-device as protected for the analysis session; while the flag is set the
-kernel rejects every write path on the device (and on all of its partitions).
+> This is software protection. It does not replace a hardware write blocker:
+> it cannot stop commands sent to the drive through the SCSI pass-through
+> interface (`SG_IO`), DMA from another device, or anything done before our
+> kernel has started.
 
-> This is software protection, not a hardware write blocker.  It cannot stop
-> a bus-master DMA attack, a device that ignores the flag while mounted by an
-> already-running kernel, or physical tampering.  Use a hardware write blocker
-> for real evidence whenever one is available.
+## The kernel patch
 
-## Mechanism (`kernel/vestara-protect.patch`)
+`kernel/aletheia-protect.patch` applies to upstream Linux **v6.12**.
 
-* `include/linux/blkdev.h` — adds `bool vestara_protected` to `struct gendisk`.
-* `block/genhd.c` — exposes `/sys/block/<disk>/vestara_protected`
-  (`0644`, root only).  Writing `1` protects the disk and all partitions;
-  writing `0` clears protection.  Reading returns `0` or `1`.  Each change is
-  logged with `pr_info("vestara: write protection ...")`.
-* `block/fops.c` —
-  * `blkdev_open()` returns `-EROFS` for a write open
-    (`BLK_OPEN_WRITE` / `BLK_OPEN_WRITE_IOCTL`) on a protected disk.  This
-    stops `dd of=...`, `mkfs.*`, `blkdiscard` and `protect_ctl`-style write
-    opens before any I/O is submitted.
-  * `blkdev_write_iter()` returns `-EROFS` for writes to an already-open
-    file descriptor (protection switched on after the descriptor was opened).
-  * `blkdev_fallocate()` returns `-EROFS`, rejecting zero-range and
-    punch-hole mutations (`BLKZEROOUT` / discard fallbacks).
-* `block/ioctl.c` — `BLKDISCARD`, `BLKSECDISCARD`, `BLKZEROOUT` and the zone
-  management ioctls (`BLKRESETZONE`, `BLKOPENZONE`, `BLKCLOSEZONE`,
-  `BLKFINISHZONE`) return `-EROFS` on a protected disk.
+| File | Change |
+|------|--------|
+| `include/linux/blkdev.h` | `bool aletheia_protected` in `struct gendisk`, and the helper `bdev_aletheia_protected()` |
+| `block/genhd.c` | `/sys/block/<disk>/aletheia_protected`, mode 0644: read `0`/`1`, write `1` to protect, `0` to clear; every change is logged |
+| `block/bdev.c` | `bdev_open()` refuses write opens with `EROFS`. Programs, `mount`, `swapon` and device-mapper all come through here |
+| `block/blk-core.c` | `submit_bio_noacct()` fails any other write request with `EIO` before a driver sees it |
+| `block/fops.c`, `block/ioctl.c` | early `EROFS` for `write()`, `fallocate()`, discard, secure erase, zero-out and zone commands on a descriptor that was already open |
 
-Reads, `BLKGETSIZE64`, `BLKGETDISKSEQ`, SMART/passthrough may still be open;
-the patch does not attempt to filter every driver-specific ioctl.  Acquisition
-(`module3`) additionally polls the flag through the sysfs attribute before it
-starts.
+Partitions share the disk's `struct gendisk`, so they are covered too.
 
-The patch applies to upstream Linux **v6.12**:
-
-```sh
-git apply --check extra-feature/kernel/vestara-protect.patch
-```
-
-## Member responsibilities
+## Each member's part
 
 | Member | Part |
 |--------|------|
-| Member 1 (242757) | Shows the protection state on the dashboard and records it in the report and custody audit timeline (`vestara status`, `report.py`, `dashboard/server.py`, Qt overview/verification panes). |
-| Member 2 (242709) | Owns the kernel patch, the sysfs attribute and `protect_ctl` (`module2-242709/tools/protect_ctl.c`). |
-| Member 3 (242727) | Reads the sysfs flag before acquisition and fails closed: a block-device source is refused unless `vestara_protected == 1` (only `--allow-unprotected` overrides this, for development testing). |
-
-## User-space control: `protect_ctl` / `vestara protect`
-
-`protect_ctl` (built by the top-level `make`) resolves a device or partition
-to `/sys/block/<disk>/vestara_protected`, reads or writes `0`/`1`, records a
-`protection` row in the case database and appends a custody audit event:
+| Member 1 (242757) | shows the protection state on the dashboard and puts it in the report |
+| Member 2 (242709) | kernel patch, sysfs attribute, `protect_ctl`, Protect / Unprotect buttons |
+| Member 3 (242727) | reads the flag before acquisition and refuses an unprotected disk |
 
 ```sh
-sudo ./build/protect_ctl /dev/sdb on           # protect whole disk
-sudo ./build/protect_ctl /dev/sdb1 status       # prints state, exit 0 protected / 3 unprotected
-sudo ./build/protect_ctl --case cases/CASE-1 /dev/sdb off
+sudo build/aletheia protect --case cases/CASE-1 /dev/sdb on
+sudo build/aletheia acquire cases/CASE-1 /dev/sdb --id EV-DISK
+sudo build/aletheia protect --case cases/CASE-1 /dev/sdb off
 ```
 
-`vestara protect [--case CASE_DIR] DEVICE on|off|status` wraps the same
-binary.  The Qt **Acquisition** tab has a Protect / Unprotect toggle and
-shows `protection: protected` or `protection: unprotected`.  On an ordinary
-kernel without the patch the sysfs file is absent: `protect_ctl` reports
-`unsupported` and `vestara acquire` refuses a `/dev/...` block source unless
-`--allow-unprotected` is given.  Regular-file sources are allowed for lab
-exercises and are labelled `protection=regular-file`.
+On a kernel without the patch `protect_ctl` answers `unsupported` and a block
+device is refused. `--allow-unprotected` overrides this, for tests only.
 
-## Experiment (`experiment/protection_test.sh`)
-
-`x`: write attempt type — `write`, `dd`, `mkfs`, `discard`;
-`y`: blocked or permitted, for a protected vs unprotected loop/block device.
-
-The script creates a scratch loop device backed by a temporary file (it
-refuses to touch `/dev/sd*`, mounted or root devices unless
-`VESTARA_TEST_DEV` explicitly names a spare block device), runs the four
-attempts with the flag cleared and with the flag set, and writes
-`graphs/protection_experiment.csv` (or the path given as argument):
+## Build the kernel and run every test
 
 ```sh
-sudo ./extra-feature/experiment/protection_test.sh graphs/protection_experiment.csv
+curl -O https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.tar.xz
+tar xf linux-6.12.tar.xz
+bash extra-feature/vm/build-kernel.sh linux-6.12       # patches, configures, builds
+make vm-test KERNEL=linux-6.12/arch/x86/boot/bzImage   # about 30 seconds
+bash extra-feature/vm/run-vm.sh linux-6.12/arch/x86/boot/bzImage    # a shell in the same VM
 ```
 
-It requires the patched kernel (sysfs file present), `losetup`, `dd`,
-`mkfs.ext4` (e2fsprogs) and python3.  The separate C helper sources
-`attempt_write.c` and `attempt_discard.c` can be compiled with `make` in the
-experiment directory if python3 is unavailable in the live image.
+The VM boots our kernel on top of this machine's own files, which it sees
+read-only, with two blank 64 MB disks, `/dev/sda` and `/dev/sdb`. Nothing on
+the host can be changed. It runs three scripts:
 
-## Building the Debian 13 live kernel
+| Script | What it shows |
+|--------|---------------|
+| `experiment/protection_test.sh` | the experiment: write, dd, mkfs, discard on an unprotected and a protected device |
+| `experiment/bypass_test.sh` | indirect routes: partitions, descriptors and `mmap` from before protection, mounted file systems, journal replay, stacked loop devices |
+| `vm/workflow_test.sh` | all three members' parts on a real block device |
 
-See `live-build/README.md` and `live-build/build-kernel.sh`.  In short:
-apply `kernel/vestara-protect.patch` to the Debian 13 `linux-source-6.12`
-tree, build `linux-image-*.deb`, include it in the live-build package list
-(or install it in a live-build hook), then rebuild the ISO.  `protect_ctl`
-and the VESTARA binaries are installed under `/usr/local/bin` and the top-level
-`app/vestara.pro` GUI is installed under `/usr/local/bin/vestara-gui`.
+An attempt counts as blocked only if the program failed **and** the SHA-256 of
+the raw disk is unchanged. The bypass test also checks the disk's own count of
+written sectors.
 
-## Validation status in this repository
+## Results, 19 December 2026
 
-* Patch generated and `git apply --check` verified against upstream Linux
-  **v6.12** source files (`block/fops.c`, `block/genhd.c`, `block/ioctl.c`,
-  `include/linux/blkdev.h`).
-* The full live boot / loop-device protection matrix must be run on a
-  machine booted with the patched 6.12 kernel; `protection_test.sh` produces
-  the measured CSV (no results are fabricated here).
+Linux 6.12.0-aletheia in QEMU/KVM. Full output: `results/extra-feature-test.log`;
+kernel messages: `results/kernel.log`; data: `graphs/protection_experiment.csv`.
+
+| Attempt | Unprotected | Protected |
+|---------|-------------|-----------|
+| write | permitted | blocked, `EROFS` |
+| dd | permitted | blocked, `EROFS` |
+| mkfs | permitted | blocked, `EROFS` |
+| discard | permitted | blocked, `EROFS` |
+
+No indirect route wrote a single sector. One result matters in practice: a disk
+pulled from a running computer has an unfinished journal, and Linux replays it
+**even for a read-only mount**. Unprotected, that mount wrote 72 sectors to the
+disk. Protected, it wrote none; `mount -o ro,noload` then reads the files.
+
+## Live system
+
+`live-build/` builds the bootable Debian 13 image around the same kernel. It was
+built and boot-tested on 19 December 2026 (`results/live-boot-test.log`). See
+[`live-build/README.md`](live-build/README.md).

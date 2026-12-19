@@ -1,0 +1,51 @@
+[    0.000000] Linux version 6.12.0-aletheia (root@WIN-5ELIKAA2UMF) (gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0, GNU ld (GNU Binutils for Ubuntu) 2.42) #1 SMP PREEMPT_DYNAMIC Sat Dec 19 21:51:06 PKT 2026
+[    0.000000] Command line: console=ttyS0 quiet loglevel=4 panic=-1 repo=/root/aletheia_audit/new mode=test
+[    0.039452] Kernel command line: console=ttyS0 quiet loglevel=4 panic=-1 repo=/root/aletheia_audit/new mode=test
+[    0.039526] Unknown kernel command line parameters "repo=/root/aletheia_audit/new mode=test", will be passed to user space.
+[    1.275605]     repo=/root/aletheia_audit/new
+[    1.534538] aletheia: write protection disabled on /dev/loop0
+[    1.658477] aletheia: write protection disabled on /dev/loop0
+[    2.054886] aletheia: write protection disabled on /dev/loop0
+[    2.145004] aletheia: write protection disabled on /dev/loop0
+[    2.235256] aletheia: write protection disabled on /dev/loop0
+[    2.299414] aletheia: write protection disabled on /dev/loop0
+[    2.401541] aletheia: write protection disabled on /dev/loop0
+[    2.464123] aletheia: write protection disabled on /dev/loop0
+[    2.613727] aletheia: write protection disabled on /dev/loop0
+[    2.691484] aletheia: write protection enabled on /dev/loop0
+[    2.853046] aletheia: write protection disabled on /dev/loop0
+[    2.919753] aletheia: write protection enabled on /dev/loop0
+[    3.002286] aletheia: write protection disabled on /dev/loop0
+[    3.069449] aletheia: write protection enabled on /dev/loop0
+[    3.147639] aletheia: write protection disabled on /dev/loop0
+[    3.212657] aletheia: write protection enabled on /dev/loop0
+[    3.367824] aletheia: write protection disabled on /dev/loop0
+[    3.448133] aletheia: write protection disabled on /dev/sda
+[    4.363662] aletheia: write protection enabled on /dev/sda
+[    5.527704] aletheia: write protection disabled on /dev/sda
+[    6.241999] aletheia: write protection enabled on /dev/sda
+[    6.516148] aletheia: write protection disabled on /dev/sda
+[    7.600024] aletheia: write protection enabled on /dev/sda
+[    7.600354] aletheia: blocked a write to protected device sda
+[    7.797094] aletheia: write protection disabled on /dev/sda
+[    9.331907] aletheia: write protection enabled on /dev/sda
+[    9.909231] aletheia: blocked a write to protected device sda1
+[    9.921970] aletheia: blocked a write to protected device sda1
+[    9.922091] aletheia: blocked a write to protected device sda1
+[   10.105354] aletheia: blocked a write to protected device sda1
+[   10.302074] aletheia: write protection disabled on /dev/sda
+[   12.905958] aletheia: write protection enabled on /dev/sda
+[   13.043021] aletheia: blocked a write to protected device sda1
+[   13.043047] aletheia: blocked a write to protected device sda1
+[   13.043051] aletheia: blocked a write to protected device sda1
+[   13.043055] aletheia: blocked a write to protected device sda1
+[   13.043059] aletheia: blocked a write to protected device sda1
+[   13.043063] aletheia: blocked a write to protected device sda1
+[   13.388079] aletheia: write protection disabled on /dev/sda
+[   13.574452] aletheia: write protection disabled on /dev/sda
+[   14.376725] aletheia: write protection enabled on /dev/sda
+[   14.935902] aletheia: write protection enabled on /dev/sda
+[   16.451214] aletheia: write protection disabled on /dev/sda
+[   16.490077] aletheia: write protection disabled on /dev/sdb
+[   17.225487] aletheia: write protection enabled on /dev/sdb
+[   19.934713] aletheia: write protection disabled on /dev/sdb

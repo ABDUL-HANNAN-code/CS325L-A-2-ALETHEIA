@@ -1,0 +1,9 @@
+attempt,protection,exit_code,data_changed,result,message
+write,unprotected,0,yes,permitted,
+dd,unprotected,0,yes,permitted,
+mkfs,unprotected,0,yes,permitted,
+discard,unprotected,0,yes,permitted,
+write,protected,1,no,blocked,write: Read-only file system
+dd,protected,1,no,blocked,dd: failed to open '/dev/loop0': Read-only file system
+mkfs,protected,1,no,blocked,/dev/loop0: Read-only file system while setting up superblock
+discard,protected,1,no,blocked,discard: Read-only file system

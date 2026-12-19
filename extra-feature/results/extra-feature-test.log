@@ -1,0 +1,46 @@
+kernel: Linux 6.12.0-aletheia #1 SMP PREEMPT_DYNAMIC Sat Dec 19 21:51:06 PKT 2026
+
+== experiment: 4 attempts x 2 states ==
+write    unprotected  exit=0   changed=yes  permitted  
+dd       unprotected  exit=0   changed=yes  permitted  
+mkfs     unprotected  exit=0   changed=yes  permitted  
+discard  unprotected  exit=0   changed=yes  permitted  
+write    protected    exit=1   changed=no   blocked    write: Read-only file system
+dd       protected    exit=1   changed=no   blocked    dd: failed to open '/dev/loop0': Read-only file system
+mkfs     protected    exit=1   changed=no   blocked    /dev/loop0: Read-only file system while setting up superblock
+discard  protected    exit=1   changed=no   blocked    discard: Read-only file system
+wrote /run/out/protection_experiment.csv
+PROTECTION MATRIX PASSED
+
+== bypass attempts ==
+dd to a partition                            exit=1   sectors written=0    blocked      failed to open '/dev/sda1': Read-only file system
+mount read-write and create a file           exit=1   sectors written=0    blocked      /tmp/tmp.1r8SjbRAD1/new: Read-only file system
+wipefs                                       exit=1   sectors written=0    blocked      probing initialization failed: Read-only file system
+delete the partition                         exit=1   sectors written=0    blocked      cannot open /dev/sda: Read-only file system
+descriptor opened before protection          exit=1   sectors written=0    blocked      error writing 'standard output': Read-only file system
+mmap made before protection                  exit=1   sectors written=0    blocked      msync: Input/output error
+file system mounted before protection        exit=1   sectors written=0    blocked      file write: Input/output error
+  and then unmounted                         exit=0   sectors written=0    unchanged    
+read-only mount with an unfinished journal   exit=32  sectors written=0    unchanged    /tmp/tmp.1r8SjbRAD1: can't read superblock on /dev/sda1.
+mount -o ro,noload still reads the files     exit=0   sectors written=0    unchanged    
+  (unprotected, the same read-only mount wrote 72 sectors)
+loop device stacked on the disk              exit=1   sectors written=0    blocked      fsync failed for '/dev/loop0': Input/output error
+reading still works                          exit=0   sectors written=0    unchanged    
+BYPASS TEST PASSED
+
+== ALETHEIA with a real protected disk ==
+ok   Member 3: unprotected disk refused (fail closed)
+ok   Member 2: protect_ctl turned protection on
+ok   Member 2: sysfs shows 1
+ok   Member 2: dd refused (dd: failed to open '/dev/sdb': Read-only file system)
+ok   Member 3: protected disk acquired
+ok   Member 3: image is identical to the disk
+     identity: block;/dev/sdb;size=67108864;disk=sdb;vendor=QEMU;model=QEMU HARDDISK;serial=ALETHEIA-EVID-2;ro=0
+ok   Member 3: disk serial number and protection recorded; custody event written
+ok   Member 1: image verified
+ok   Member 1: protection state is in the report
+ok   Member 2: writes work again after protection is turned off
+ok   custody chain valid
+WORKFLOW TEST PASSED
+
+ALL EXTRA-FEATURE TESTS PASSED

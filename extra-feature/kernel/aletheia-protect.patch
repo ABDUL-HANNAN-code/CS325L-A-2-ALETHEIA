@@ -1,0 +1,209 @@
+diff --git a/block/bdev.c b/block/bdev.c
+index 738e3c8..f5088eb 100644
+--- a/block/bdev.c
++++ b/block/bdev.c
+@@ -902,6 +902,14 @@ int bdev_open(struct block_device *bdev, blk_mode_t mode, void *holder,
+ 	disk_block_events(disk);
+ 
+ 	mutex_lock(&disk->open_mutex);
++	/*
++	 * ALETHEIA OS: every write open ends up here, including the ones made by
++	 * mount, swapon and device-mapper, so refuse them in this one place.
++	 */
++	ret = -EROFS;
++	if (bdev_aletheia_protected(bdev) &&
++	    (mode & (BLK_OPEN_WRITE | BLK_OPEN_WRITE_IOCTL)))
++		goto abort_claiming;
+ 	ret = -ENXIO;
+ 	if (!disk_live(disk))
+ 		goto abort_claiming;
+diff --git a/block/blk-core.c b/block/blk-core.c
+index bc5e8c5..d6142cb 100644
+--- a/block/blk-core.c
++++ b/block/blk-core.c
+@@ -519,6 +519,26 @@ static inline void bio_check_ro(struct bio *bio)
+ 	}
+ }
+ 
++/*
++ * ALETHEIA OS: the last check before any driver sees the request.  It stops
++ * writes that never pass through the open or write paths in fops.c: a file
++ * system that was already mounted, journal replay during a read-only mount,
++ * mmap() and page-cache write-back, and anything stacked on top of the disk.
++ * An empty flush carries no data and is allowed.
++ */
++static inline bool bio_aletheia_blocked(struct bio *bio)
++{
++	if (likely(!bdev_aletheia_protected(bio->bi_bdev)))
++		return false;
++	if (!op_is_write(bio_op(bio)))
++		return false;
++	if (op_is_flush(bio->bi_opf) && !bio_sectors(bio))
++		return false;
++	pr_warn_ratelimited("aletheia: blocked a write to protected device %pg\n",
++			    bio->bi_bdev);
++	return true;
++}
++
+ static noinline int should_fail_bio(struct bio *bio)
+ {
+ 	if (should_fail_request(bdev_whole(bio->bi_bdev), bio->bi_iter.bi_size))
+@@ -766,6 +786,8 @@ void submit_bio_noacct(struct bio *bio)
+ 	if (should_fail_bio(bio))
+ 		goto end_io;
+ 	bio_check_ro(bio);
++	if (unlikely(bio_aletheia_blocked(bio)))
++		goto end_io;
+ 	if (!bio_flagged(bio, BIO_REMAPPED)) {
+ 		if (unlikely(bio_check_eod(bio)))
+ 			goto end_io;
+diff --git a/block/fops.c b/block/fops.c
+index e696ae5..b13e5a6 100644
+--- a/block/fops.c
++++ b/block/fops.c
+@@ -688,6 +688,10 @@ static ssize_t blkdev_write_iter(struct kiocb *iocb, struct iov_iter *from)
+ 	if (bdev_read_only(bdev))
+ 		return -EPERM;
+ 
++	/* ALETHEIA OS: the descriptor was opened before protection was set. */
++	if (bdev_aletheia_protected(bdev))
++		return -EROFS;
++
+ 	if (IS_SWAPFILE(bd_inode) && !is_hibernate_resume_dev(bd_inode->i_rdev))
+ 		return -ETXTBSY;
+ 
+@@ -783,6 +787,10 @@ static long blkdev_fallocate(struct file *file, int mode, loff_t start,
+ 	loff_t isize;
+ 	int error;
+ 
++	/* ALETHEIA OS: zero-range and punch-hole mutate a protected device. */
++	if (bdev_aletheia_protected(bdev))
++		return -EROFS;
++
+ 	/* Fail if we don't recognize the flags. */
+ 	if (mode & ~BLKDEV_FALLOC_FL_SUPPORTED)
+ 		return -EOPNOTSUPP;
+diff --git a/block/genhd.c b/block/genhd.c
+index 1c05dd4..ef55c68 100644
+--- a/block/genhd.c
++++ b/block/genhd.c
+@@ -10,6 +10,7 @@
+ #include <linux/fs.h>
+ #include <linux/kdev_t.h>
+ #include <linux/kernel.h>
++#include <linux/kstrtox.h>
+ #include <linux/blkdev.h>
+ #include <linux/backing-dev.h>
+ #include <linux/init.h>
+@@ -1046,6 +1047,45 @@ static ssize_t partscan_show(struct device *dev,
+ 	return sprintf(buf, "%u\n", disk_has_partscan(dev_to_disk(dev)));
+ }
+ 
++/*
++ * ALETHEIA OS: /sys/block/<disk>/aletheia_protected
++ *
++ * Session-scoped software write protection for evidence devices.  "1" marks
++ * the whole gendisk (and therefore all of its partitions) as protected.  Write
++ * opens, write(), fallocate, discard and zeroout then fail with -EROFS, and any
++ * other write request fails with -EIO in submit_bio_noacct(), until the
++ * attribute is cleared.
++ * This is software protection, not a hardware write blocker.
++ */
++static ssize_t disk_aletheia_protected_show(struct device *dev,
++		struct device_attribute *attr, char *buf)
++{
++	struct gendisk *disk = dev_to_disk(dev);
++
++	return sprintf(buf, "%d\n", READ_ONCE(disk->aletheia_protected) ? 1 : 0);
++}
++
++static ssize_t disk_aletheia_protected_store(struct device *dev,
++		struct device_attribute *attr, const char *buf, size_t len)
++{
++	struct gendisk *disk = dev_to_disk(dev);
++	bool protect;
++	int ret;
++
++	ret = kstrtobool(buf, &protect);
++	if (ret)
++		return ret;
++	/* Serialise with bdev_open() so that no write open slips in between. */
++	mutex_lock(&disk->open_mutex);
++	WRITE_ONCE(disk->aletheia_protected, protect);
++	mutex_unlock(&disk->open_mutex);
++	pr_info("aletheia: write protection %s on /dev/%s\n",
++		protect ? "enabled" : "disabled", disk->disk_name);
++	return len;
++}
++
++static DEVICE_ATTR(aletheia_protected, 0644, disk_aletheia_protected_show,
++		   disk_aletheia_protected_store);
+ static DEVICE_ATTR(range, 0444, disk_range_show, NULL);
+ static DEVICE_ATTR(ext_range, 0444, disk_ext_range_show, NULL);
+ static DEVICE_ATTR(removable, 0444, disk_removable_show, NULL);
+@@ -1111,6 +1151,7 @@ static struct attribute *disk_attrs[] = {
+ 	&dev_attr_events_poll_msecs.attr,
+ 	&dev_attr_diskseq.attr,
+ 	&dev_attr_partscan.attr,
++	&dev_attr_aletheia_protected.attr,
+ #ifdef CONFIG_FAIL_MAKE_REQUEST
+ 	&dev_attr_fail.attr,
+ #endif
+diff --git a/block/ioctl.c b/block/ioctl.c
+index 6554b72..def8980 100644
+--- a/block/ioctl.c
++++ b/block/ioctl.c
+@@ -565,10 +565,16 @@ static int blkdev_common_ioctl(struct block_device *bdev, blk_mode_t mode,
+ 	case BLKROSET:
+ 		return blkdev_roset(bdev, cmd, arg);
+ 	case BLKDISCARD:
++		if (bdev_aletheia_protected(bdev))
++			return -EROFS;
+ 		return blk_ioctl_discard(bdev, mode, arg);
+ 	case BLKSECDISCARD:
++		if (bdev_aletheia_protected(bdev))
++			return -EROFS;
+ 		return blk_ioctl_secure_erase(bdev, mode, argp);
+ 	case BLKZEROOUT:
++		if (bdev_aletheia_protected(bdev))
++			return -EROFS;
+ 		return blk_ioctl_zeroout(bdev, mode, arg);
+ 	case BLKGETDISKSEQ:
+ 		return put_u64(argp, bdev->bd_disk->diskseq);
+@@ -578,6 +584,8 @@ static int blkdev_common_ioctl(struct block_device *bdev, blk_mode_t mode,
+ 	case BLKOPENZONE:
+ 	case BLKCLOSEZONE:
+ 	case BLKFINISHZONE:
++		if (bdev_aletheia_protected(bdev))
++			return -EROFS;
+ 		return blkdev_zone_mgmt_ioctl(bdev, mode, cmd, arg);
+ 	case BLKGETZONESZ:
+ 		return put_uint(argp, bdev_zone_sectors(bdev));
+diff --git a/include/linux/blkdev.h b/include/linux/blkdev.h
+index 50c3b95..2d4c1f9 100644
+--- a/include/linux/blkdev.h
++++ b/include/linux/blkdev.h
+@@ -172,6 +172,7 @@ struct gendisk {
+ #define GD_OWNS_QUEUE			6
+ 
+ 	struct mutex open_mutex;	/* open/close mutex */
++	bool aletheia_protected;	/* ALETHEIA OS: evidence write protection */
+ 	unsigned open_partitions;	/* number of open partitions */
+ 
+ 	struct backing_dev_info	*bdi;
+@@ -756,6 +757,15 @@ static inline void bdev_clear_flag(struct block_device *bdev, unsigned flag)
+ 	atomic_andnot(flag, &bdev->__bd_flags);
+ }
+ 
++/*
++ * ALETHEIA OS: true while the whole disk is marked as evidence.  Partitions
++ * share the gendisk, so they are covered too.
++ */
++static inline bool bdev_aletheia_protected(struct block_device *bdev)
++{
++	return READ_ONCE(bdev->bd_disk->aletheia_protected);
++}
++
+ static inline int get_disk_ro(struct gendisk *disk)
+ {
+ 	return bdev_test_flag(disk->part0, BD_READ_ONLY) ||
