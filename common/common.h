@@ -1,14 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-#ifndef VESTARA_COMMON_H
-#define VESTARA_COMMON_H
+#ifndef ALETHEIA_COMMON_H
+#define ALETHEIA_COMMON_H
 
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
 
-#define VESTARA_VERSION "1.0.0"
-#define VESTARA_HEX_LEN 64
-#define VESTARA_PATH_MAX 4096
+#define ALETHEIA_VERSION "1.0.0"
+#define ALETHEIA_HEX_LEN 64
+#define ALETHEIA_PATH_MAX 4096
 
 /* Logging ------------------------------------------------------------- */
 void vlog(const char *level, const char *fmt, ...);
@@ -50,4 +50,4 @@ int open_fifo_reader(const char *path);
 int open_fifo_writer(const char *path, int timeout_ms);
 int send_fifo_line(const char *path, const char *line, int timeout_ms);
 
-#endif /* VESTARA_COMMON_H */
+#endif /* ALETHEIA_COMMON_H */

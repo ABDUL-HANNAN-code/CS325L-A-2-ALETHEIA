@@ -147,7 +147,7 @@ brelse(struct buf *b)
 //PAGEBREAK!
 // Blank page.
 
-// VESTARA OS: total number of buffer-cache miss reads (bread -> iderw).
+// ALETHEIA OS: total number of buffer-cache miss reads (bread -> iderw).
 uint
 diskreads_total(void)
 {

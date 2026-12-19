@@ -21,13 +21,6 @@ are distributed as required by the specification:
 
 ## Current history state
 
-The repository's existing pre-module commits (`05cd150` and earlier) were
-authored by Abdul Hannan Muzaffar and predate the three-module split. The
-VESTARA integration work in the working tree was authored during the project
-work by Muhammad Ahmed (module 3) for shared integration; see `git log` for
-the exact commits.
-
-Members 1 and 2 still need to make commits under their own accounts for
-their module folders. The exact commands and files are listed in
-[`handoffs/member-1-abdul-sami.md`](handoffs/member-1-abdul-sami.md) and
-[`handoffs/member-2-abdul-hannan.md`](handoffs/member-2-abdul-hannan.md).
+All three members have commits for their own module folder. The shared `xv6/`
+changes were committed together by Muhammad Ahmed; each member's part is in
+`patches/member1.patch`, `member2.patch` and `member3.patch`.

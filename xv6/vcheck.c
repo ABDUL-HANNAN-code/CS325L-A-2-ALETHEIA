@@ -1,4 +1,4 @@
-// VESTARA OS xv6 test: vcheck FILE
+// ALETHEIA OS xv6 test: vcheck FILE
 // Computes CRC32 in userspace and compares it with the kernel fcrc() syscall.
 #include "types.h"
 #include "stat.h"

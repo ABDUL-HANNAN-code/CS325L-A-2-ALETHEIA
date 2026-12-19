@@ -33,7 +33,7 @@ index 0000000..c7563bc
 --- /dev/null
 +++ b/xv6/acqstat.c
 @@ -0,0 +1,51 @@
-+// VESTARA OS xv6 test: acqstat
++// ALETHEIA OS xv6 test: acqstat
 +// The diskreads() syscall reports cumulative buffer-cache miss reads.
 +// Create a file larger than the buffer cache (64 blocks > NBUF=30), then
 +// read it back: the counter must increase by the number of miss reads.
@@ -111,7 +111,7 @@ index a45ff3e..36005df 100644
  //PAGEBREAK!
  // Blank page.
  
-+// VESTARA OS: total number of buffer-cache miss reads (bread -> iderw).
++// ALETHEIA OS: total number of buffer-cache miss reads (bread -> iderw).
 +uint
 +diskreads_total(void)
 +{
@@ -130,7 +130,7 @@ index 82fb982..a527375 100644
  void            stati(struct inode*, struct stat*);
  int             writei(struct inode*, char*, uint, uint);
  
-+// vestara.c (VESTARA OS xv6 syscalls)
++// aletheia.c (ALETHEIA OS xv6 syscalls)
 +uint            diskreads_total(void);
 +
  // ide.c
@@ -142,7 +142,7 @@ index 0000000..9a8fbd6
 --- /dev/null
 +++ b/xv6/diskreads.c
 @@ -0,0 +1,13 @@
-+// VESTARA OS xv6 syscall (Member 3): diskreads()
++// ALETHEIA OS xv6 syscall (Member 3): diskreads()
 +//
 +// Returns the cumulative number of buffer-cache miss disk reads counted in
 +// bio.c (bread() under bcache.lock).

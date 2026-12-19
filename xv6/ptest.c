@@ -1,4 +1,4 @@
-// VESTARA OS xv6 test: ptest
+// ALETHEIA OS xv6 test: ptest
 // protect(path) must cause write(), open(O_TRUNC) and unlink() to fail for
 // the listed inode while leaving the contents intact.
 #include "types.h"

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-#ifndef VESTARA_SHA256_H
-#define VESTARA_SHA256_H
+#ifndef ALETHEIA_SHA256_H
+#define ALETHEIA_SHA256_H
 
 #include <stddef.h>
 #include <stdint.h>

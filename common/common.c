@@ -407,7 +407,7 @@ char *sibling_bin(const char *name)
     }
     free(parent);
     free(path);
-    const char *env = getenv("VESTARA_BIN_DIR");
+    const char *env = getenv("ALETHEIA_BIN_DIR");
     if (env && *env)
         return path_join(env, name);
     return xstrdup(name);

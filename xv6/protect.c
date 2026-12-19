@@ -1,4 +1,4 @@
-// VESTARA OS xv6 syscall (Member 2): protect(path)
+// ALETHEIA OS xv6 syscall (Member 2): protect(path)
 //
 // Marks a regular file read-only for this boot session by adding its inode
 // number to an in-kernel table.  sys_write(), sys_open() with O_TRUNC and

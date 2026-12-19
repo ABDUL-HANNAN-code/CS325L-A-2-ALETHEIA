@@ -1,4 +1,4 @@
-// VESTARA OS xv6 syscall (Member 1): fcrc(path, *crc)
+// ALETHEIA OS xv6 syscall (Member 1): fcrc(path, *crc)
 //
 // Computes the CRC32 (IEEE 802.3, reflected polynomial 0xEDB88320) of the
 // whole file inside the kernel by reading its blocks with readi(), then

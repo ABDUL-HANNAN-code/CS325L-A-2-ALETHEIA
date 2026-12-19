@@ -1,4 +1,4 @@
-// VESTARA OS xv6 test: acqstat
+// ALETHEIA OS xv6 test: acqstat
 // The diskreads() syscall reports cumulative buffer-cache miss reads.
 // Create a file larger than the buffer cache (64 blocks > NBUF=30), then
 // read it back: the counter must increase by the number of miss reads.

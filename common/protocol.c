@@ -30,7 +30,7 @@ int protocol_send_event(const char *case_dir, const char *actor,
     if (n < 0 || (size_t)n >= sizeof(line))
         return -1;
 
-    char *fifo = runtime_path(case_dir, VESTARA_FIFO_CUSTODY);
+    char *fifo = runtime_path(case_dir, ALETHEIA_FIFO_CUSTODY);
     int rc = send_fifo_line(fifo, line, 400);
     free(fifo);
     return rc;
@@ -62,7 +62,7 @@ int protocol_send_evidence(const char *case_dir, const char *case_id,
     if (protocol_format_evidence(line, sizeof(line), case_dir, case_id, id,
                                  image, size, sha256, status) != 0)
         return -1;
-    char *fifo = runtime_path(case_dir, VESTARA_FIFO_EVIDENCE);
+    char *fifo = runtime_path(case_dir, ALETHEIA_FIFO_EVIDENCE);
     int rc = send_fifo_line(fifo, line, timeout_ms);
     free(fifo);
     return rc;

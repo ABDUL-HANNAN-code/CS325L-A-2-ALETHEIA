@@ -33,7 +33,7 @@ index 09d790c..dc45e0a 100644
  	./mkfs fs.img README $(UPROGS)
 diff --git a/xv6/README.md b/xv6/README.md
 new file mode 100644
-index 0000000..d5733d1
+index 0000000..16a5ea8
 --- /dev/null
 +++ b/xv6/README.md
 @@ -0,0 +1,85 @@
@@ -43,9 +43,9 @@ index 0000000..d5733d1
 +[`mit-pdos/xv6-public`](https://github.com/mit-pdos/xv6-public).  The first
 +commit that introduced this directory (`xv6: original source`) contains the
 +unmodified upstream tree; every change after that commit is the shared
-+VESTARA OS add-on described below.
++ALETHEIA OS add-on described below.
 +
-+Each syscall prototypes one part of VESTARA OS inside the teaching kernel:
++Each syscall prototypes one part of ALETHEIA OS inside the teaching kernel:
 +
 +| Syscall | Member | Kernel change | Test program |
 +|---------|--------|---------------|--------------|
@@ -124,11 +124,11 @@ index 0000000..d5733d1
 +```
 diff --git a/xv6/acqstat.c b/xv6/acqstat.c
 new file mode 100644
-index 0000000..c7563bc
+index 0000000..b642a57
 --- /dev/null
 +++ b/xv6/acqstat.c
 @@ -0,0 +1,51 @@
-+// VESTARA OS xv6 test: acqstat
++// ALETHEIA OS xv6 test: acqstat
 +// The diskreads() syscall reports cumulative buffer-cache miss reads.
 +// Create a file larger than the buffer cache (64 blocks > NBUF=30), then
 +// read it back: the counter must increase by the number of miss reads.
@@ -180,7 +180,7 @@ index 0000000..c7563bc
 +  exit();
 +}
 diff --git a/xv6/bio.c b/xv6/bio.c
-index a45ff3e..36005df 100644
+index a45ff3e..0feee92 100644
 --- a/xv6/bio.c
 +++ b/xv6/bio.c
 @@ -26,6 +26,8 @@
@@ -206,7 +206,7 @@ index a45ff3e..36005df 100644
  //PAGEBREAK!
  // Blank page.
  
-+// VESTARA OS: total number of buffer-cache miss reads (bread -> iderw).
++// ALETHEIA OS: total number of buffer-cache miss reads (bread -> iderw).
 +uint
 +diskreads_total(void)
 +{
@@ -218,7 +218,7 @@ index a45ff3e..36005df 100644
 +  return n;
 +}
 diff --git a/xv6/defs.h b/xv6/defs.h
-index 82fb982..ac50793 100644
+index 82fb982..e5304b7 100644
 --- a/xv6/defs.h
 +++ b/xv6/defs.h
 @@ -52,6 +52,13 @@ struct inode*   nameiparent(char*, char*);
@@ -227,7 +227,7 @@ index 82fb982..ac50793 100644
  int             writei(struct inode*, char*, uint, uint);
 +void            itrunc(struct inode*);
 +
-+// vestara.c (VESTARA OS xv6 syscalls)
++// aletheia.c (ALETHEIA OS xv6 syscalls)
 +void            protectinit(void);
 +int             protect_inum(uint);
 +int             is_protected_inum(uint);
@@ -237,11 +237,11 @@ index 82fb982..ac50793 100644
  void            ideinit(void);
 diff --git a/xv6/diskreads.c b/xv6/diskreads.c
 new file mode 100644
-index 0000000..9a8fbd6
+index 0000000..40d1476
 --- /dev/null
 +++ b/xv6/diskreads.c
 @@ -0,0 +1,13 @@
-+// VESTARA OS xv6 syscall (Member 3): diskreads()
++// ALETHEIA OS xv6 syscall (Member 3): diskreads()
 +//
 +// Returns the cumulative number of buffer-cache miss disk reads counted in
 +// bio.c (bread() under bcache.lock).
@@ -265,11 +265,11 @@ index d565483..44861b9 100644
 +#define O_TRUNC   0x400
 diff --git a/xv6/fcrc.c b/xv6/fcrc.c
 new file mode 100644
-index 0000000..9266b6a
+index 0000000..77ae744
 --- /dev/null
 +++ b/xv6/fcrc.c
 @@ -0,0 +1,75 @@
-+// VESTARA OS xv6 syscall (Member 1): fcrc(path, *crc)
++// ALETHEIA OS xv6 syscall (Member 1): fcrc(path, *crc)
 +//
 +// Computes the CRC32 (IEEE 802.3, reflected polynomial 0xEDB88320) of the
 +// whole file inside the kernel by reading its blocks with readi(), then
@@ -376,11 +376,11 @@ index f77275f..8931f98 100644
    int i, j;
 diff --git a/xv6/protect.c b/xv6/protect.c
 new file mode 100644
-index 0000000..568d293
+index 0000000..f2a21f0
 --- /dev/null
 +++ b/xv6/protect.c
 @@ -0,0 +1,91 @@
-+// VESTARA OS xv6 syscall (Member 2): protect(path)
++// ALETHEIA OS xv6 syscall (Member 2): protect(path)
 +//
 +// Marks a regular file read-only for this boot session by adding its inode
 +// number to an in-kernel table.  sys_write(), sys_open() with O_TRUNC and
@@ -473,11 +473,11 @@ index 0000000..568d293
 +}
 diff --git a/xv6/ptest.c b/xv6/ptest.c
 new file mode 100644
-index 0000000..b7a16ca
+index 0000000..01c0967
 --- /dev/null
 +++ b/xv6/ptest.c
 @@ -0,0 +1,85 @@
-+// VESTARA OS xv6 test: ptest
++// ALETHEIA OS xv6 test: ptest
 +// protect(path) must cause write(), open(O_TRUNC) and unlink() to fail for
 +// the listed inode while leaving the contents intact.
 +#include "types.h"
@@ -666,11 +666,11 @@ index 8bfd8a1..f5c4880 100644
 +SYSCALL(diskreads)
 diff --git a/xv6/vcheck.c b/xv6/vcheck.c
 new file mode 100644
-index 0000000..9058a0f
+index 0000000..7c3cf43
 --- /dev/null
 +++ b/xv6/vcheck.c
 @@ -0,0 +1,60 @@
-+// VESTARA OS xv6 test: vcheck FILE
++// ALETHEIA OS xv6 test: vcheck FILE
 +// Computes CRC32 in userspace and compares it with the kernel fcrc() syscall.
 +#include "types.h"
 +#include "stat.h"

@@ -1,4 +1,4 @@
-// VESTARA OS xv6 syscall (Member 3): diskreads()
+// ALETHEIA OS xv6 syscall (Member 3): diskreads()
 //
 // Returns the cumulative number of buffer-cache miss disk reads counted in
 // bio.c (bread() under bcache.lock).

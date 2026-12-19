@@ -1,4 +1,4 @@
-# VESTARA OS build outputs and runtime artefacts
+# ALETHEIA OS build outputs and runtime artefacts
 build/
 *.o
 *.d
@@ -25,3 +25,9 @@ xv6/_*
 # Experiment helper binaries
 extra-feature/experiment/attempt_write
 extra-feature/experiment/attempt_discard
+
+# Live image
+*.iso
+
+# Folders of the live system that end in .d are configuration, not build output
+!extra-feature/live-build/overlay/**/*.d/

@@ -4,9 +4,9 @@ This directory is a copy of the public MIT x86 teaching kernel
 [`mit-pdos/xv6-public`](https://github.com/mit-pdos/xv6-public).  The first
 commit that introduced this directory (`xv6: original source`) contains the
 unmodified upstream tree; every change after that commit is the shared
-VESTARA OS add-on described below.
+ALETHEIA OS add-on described below.
 
-Each syscall prototypes one part of VESTARA OS inside the teaching kernel:
+Each syscall prototypes one part of ALETHEIA OS inside the teaching kernel:
 
 | Syscall | Member | Kernel change | Test program |
 |---------|--------|---------------|--------------|

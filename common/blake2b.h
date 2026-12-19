@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-#ifndef VESTARA_BLAKE2B_H
-#define VESTARA_BLAKE2B_H
+#ifndef ALETHEIA_BLAKE2B_H
+#define ALETHEIA_BLAKE2B_H
 
 #include <stddef.h>
 #include <stdint.h>
