@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* vestara: command-line orchestrator for VESTARA OS.
+/* aletheia: command-line orchestrator for ALETHEIA OS.
  *
  * Member 3 owns this CLI. It forks and execs acq_worker for acquisition,
- * publishes evidence requests on evidence.fifo for vestara-verify, records
+ * publishes evidence requests on evidence.fifo for aletheia-verify, records
  * custody events on custody.fifo, starts custodyd, and exposes status,
  * reports and the local dashboard. */
 #include "common.h"
@@ -96,9 +96,9 @@ static int resolve_case(const char *dir, Ctx *ctx, Db *db)
 static void runtime_paths(const Ctx *ctx, char *custody, char *evidence)
 {
     if (custody)
-        snprintf(custody, PATH_MAX, "%s/runtime/%s", ctx->dir, VESTARA_FIFO_CUSTODY);
+        snprintf(custody, PATH_MAX, "%s/runtime/%s", ctx->dir, ALETHEIA_FIFO_CUSTODY);
     if (evidence)
-        snprintf(evidence, PATH_MAX, "%s/runtime/%s", ctx->dir, VESTARA_FIFO_EVIDENCE);
+        snprintf(evidence, PATH_MAX, "%s/runtime/%s", ctx->dir, ALETHEIA_FIFO_EVIDENCE);
 }
 
 static int ensure_runtime(const Ctx *ctx)
@@ -146,7 +146,7 @@ static char *find_script(const char *rel)
 {
     char *dir = self_dir();
     char *candidates[5] = { NULL, NULL, NULL, NULL, NULL };
-    const char *env = getenv("VESTARA_ROOT");
+    const char *env = getenv("ALETHEIA_ROOT");
     int n = 0;
     if (env && *env) {
         char *p = path_join(env, rel);
@@ -225,7 +225,7 @@ static int cmd_init(int argc, char **argv)
     }
     if (!dir || !case_id || !examiner || !safe_token(case_id) ||
         strlen(case_id) >= 64 || (strcmp(algo, "A") != 0 && strcmp(algo, "B") != 0))
-        die("usage: vestara init <case-dir> --case-id ID --examiner NAME "
+        die("usage: aletheia init <case-dir> --case-id ID --examiner NAME "
             "[--chain-algo A|B]");
 
     if (mkdir_p(dir, 0750) != 0)
@@ -347,7 +347,7 @@ static int cmd_acquire(int argc, char **argv)
     }
     if (!dir || !source || !id || !safe_token(id) || strlen(id) >= 64 ||
         (strcmp(algo, "A") != 0 && strcmp(algo, "B") != 0))
-        die("usage: vestara acquire <case-dir> <source> --id ID [--label TEXT] "
+        die("usage: aletheia acquire <case-dir> <source> --id ID [--label TEXT] "
             "[--algo A|B] [--allow-unprotected] [--no-verify]");
 
     Ctx ctx;
@@ -410,7 +410,7 @@ static int cmd_acquire(int argc, char **argv)
     if (needs_protection && !allow_unprotected) {
         db_close(&db);
         die("refusing unprotected block source (%s); protect it first with "
-            "'vestara protect <device> on'; --allow-unprotected is for tests only",
+            "'aletheia protect <device> on'; --allow-unprotected is for tests only",
             pstate);
     }
     if (needs_protection && allow_unprotected)
@@ -430,7 +430,7 @@ static int cmd_acquire(int argc, char **argv)
     char *worker = sibling_bin("acq_worker");
     if (access(worker, X_OK) != 0) {
         db_close(&db);
-        die("acq_worker not found next to vestara (%s)", worker);
+        die("acq_worker not found next to aletheia (%s)", worker);
     }
 
     int p1[2];
@@ -591,7 +591,7 @@ static int cmd_acquire(int argc, char **argv)
     const char *event = ok ? "EVIDENCE_ACQUIRED"
                            : (partial_status ? "ACQUISITION_PARTIAL"
                                              : "ACQUISITION_FAILED");
-    custody_event(&ctx, &db, "vestara", event, id, detail);
+    custody_event(&ctx, &db, "aletheia", event, id, detail);
     write_progress(&ctx, id, status, copied, total);
 
     int sent = -1;
@@ -602,7 +602,7 @@ static int cmd_acquire(int argc, char **argv)
         if (sent == 0)
             vlog("INFO", "evidence request for %s sent on evidence.fifo", id);
         else
-            vlog("INFO", "vestara-verify is not listening; %s awaits verification", id);
+            vlog("INFO", "aletheia-verify is not listening; %s awaits verification", id);
     }
 
     db_close(&db);
@@ -644,7 +644,7 @@ static int cmd_verify(int argc, char **argv)
             die("unexpected argument: %s", argv[i]);
     }
     if (!dir || !id || (strcmp(algo, "A") != 0 && strcmp(algo, "B") != 0))
-        die("usage: vestara verify <case-dir> <evidence-id> [--algo A|B] [--timeout N]");
+        die("usage: aletheia verify <case-dir> <evidence-id> [--algo A|B] [--timeout N]");
 
     Ctx ctx;
     memset(&ctx, 0, sizeof(ctx));
@@ -681,10 +681,10 @@ static int cmd_verify(int argc, char **argv)
                                       ev.size, ev.sha256, "complete", 400);
     if (sent != 0) {
         /* Start the verifier service in the background and retry. */
-        char *service = sibling_bin("vestara-verify");
+        char *service = sibling_bin("aletheia-verify");
         if (access(service, X_OK) != 0) {
             db_close(&db);
-            die("vestara-verify not found next to vestara (%s)", service);
+            die("aletheia-verify not found next to aletheia (%s)", service);
         }
         char logpath[PATH_MAX];
         snprintf(logpath, sizeof(logpath), "%s/runtime/verify.log", ctx.dir);
@@ -702,7 +702,7 @@ static int cmd_verify(int argc, char **argv)
     }
     if (sent != 0) {
         db_close(&db);
-        die("cannot deliver verification request to vestara-verify "
+        die("cannot deliver verification request to aletheia-verify "
             "(see runtime/verify.log)");
     }
 
@@ -758,7 +758,7 @@ static int cmd_custody_check(int argc, char **argv)
             die("unexpected argument: %s", argv[i]);
     }
     if (!dir)
-        die("usage: vestara custody-check <case-dir> [--algo A|B] [--json]");
+        die("usage: aletheia custody-check <case-dir> [--algo A|B] [--json]");
 
     Ctx ctx;
     memset(&ctx, 0, sizeof(ctx));
@@ -795,7 +795,7 @@ static int cmd_daemon(int argc, char **argv)
             die("unexpected argument: %s", argv[i]);
     }
     if (!dir || interval < 1)
-        die("usage: vestara daemon <case-dir> [--interval SECONDS] [--algo A|B]");
+        die("usage: aletheia daemon <case-dir> [--interval SECONDS] [--algo A|B]");
 
     Ctx ctx;
     memset(&ctx, 0, sizeof(ctx));
@@ -840,7 +840,7 @@ static int cmd_verify_service(int argc, char **argv)
             die("unexpected argument: %s", argv[i]);
     }
     if (!dir)
-        die("usage: vestara verify-service <case-dir> [--algo A|B] [--once]");
+        die("usage: aletheia verify-service <case-dir> [--algo A|B] [--once]");
 
     Ctx ctx;
     memset(&ctx, 0, sizeof(ctx));
@@ -852,7 +852,7 @@ static int cmd_verify_service(int argc, char **argv)
     char custody[PATH_MAX], evidence[PATH_MAX];
     runtime_paths(&ctx, custody, evidence);
 
-    char *service = sibling_bin("vestara-verify");
+    char *service = sibling_bin("aletheia-verify");
     char *args[14];
     int n = 0;
     args[n++] = service;
@@ -864,7 +864,7 @@ static int cmd_verify_service(int argc, char **argv)
     if (once) args[n++] = "--once";
     args[n] = NULL;
     execv(service, args);
-    die("cannot run vestara-verify: %s", strerror(errno));
+    die("cannot run aletheia-verify: %s", strerror(errno));
     return 1;
 }
 
@@ -895,7 +895,7 @@ static int cmd_status(int argc, char **argv)
             die("unexpected argument: %s", argv[i]);
     }
     if (!dir)
-        die("usage: vestara status <case-dir> [--json]");
+        die("usage: aletheia status <case-dir> [--json]");
 
     Ctx ctx;
     memset(&ctx, 0, sizeof(ctx));
@@ -1042,7 +1042,7 @@ static int cmd_report(int argc, char **argv)
             die("unexpected argument: %s", argv[i]);
     }
     if (!dir)
-        die("usage: vestara report <case-dir> [--format html|json] [--out FILE]");
+        die("usage: aletheia report <case-dir> [--format html|json] [--out FILE]");
 
     Ctx ctx;
     memset(&ctx, 0, sizeof(ctx));
@@ -1098,7 +1098,7 @@ static int cmd_dashboard(int argc, char **argv)
 
 static int cmd_gui(int argc, char **argv)
 {
-    char *gui = sibling_bin("vestara-gui");
+    char *gui = sibling_bin("aletheia-gui");
     char *args[12];
     int n = 0;
     args[n++] = gui;
@@ -1106,7 +1106,7 @@ static int cmd_gui(int argc, char **argv)
         args[n++] = argv[i];
     args[n] = NULL;
     execv(gui, args);
-    die("cannot start vestara-gui (build app/ with qmake6 first): %s", strerror(errno));
+    die("cannot start aletheia-gui (build app/ with qmake6 first): %s", strerror(errno));
     return 1;
 }
 
@@ -1124,7 +1124,7 @@ static int cmd_protect(int argc, char **argv)
             die("unexpected argument: %s", argv[i]);
     }
     if (npos < 2)
-        die("usage: vestara protect [--case <case-dir>] <device> on|off|status");
+        die("usage: aletheia protect [--case <case-dir>] <device> on|off|status");
 
     Ctx ctx;
     memset(&ctx, 0, sizeof(ctx));
@@ -1164,20 +1164,20 @@ static int cmd_protect(int argc, char **argv)
 static void usage(void)
 {
     fprintf(stderr,
-        "VESTARA OS %s - forensic acquisition, custody and verification\n\n"
-        "  vestara init <case-dir> --case-id ID --examiner NAME [--chain-algo A|B]\n"
-        "  vestara acquire <case-dir> <source> --id ID [--label TEXT] [--algo A|B]\n"
+        "ALETHEIA OS %s - forensic acquisition, custody and verification\n\n"
+        "  aletheia init <case-dir> --case-id ID --examiner NAME [--chain-algo A|B]\n"
+        "  aletheia acquire <case-dir> <source> --id ID [--label TEXT] [--algo A|B]\n"
         "                   [--allow-unprotected] [--no-verify]\n"
-        "  vestara verify <case-dir> <evidence-id> [--algo A|B] [--timeout N]\n"
-        "  vestara verify-service <case-dir> [--algo A|B] [--once]\n"
-        "  vestara daemon <case-dir> [--interval SECONDS]\n"
-        "  vestara custody-check <case-dir> [--algo A|B] [--json]\n"
-        "  vestara status <case-dir> [--json]\n"
-        "  vestara report <case-dir> [--format html|json] [--out FILE]\n"
-        "  vestara protect [--case <case-dir>] <device> on|off|status\n"
-        "  vestara dashboard [--cases-root DIR] [--port PORT]\n"
-        "  vestara gui [--cases-root DIR]\n",
-        VESTARA_VERSION);
+        "  aletheia verify <case-dir> <evidence-id> [--algo A|B] [--timeout N]\n"
+        "  aletheia verify-service <case-dir> [--algo A|B] [--once]\n"
+        "  aletheia daemon <case-dir> [--interval SECONDS]\n"
+        "  aletheia custody-check <case-dir> [--algo A|B] [--json]\n"
+        "  aletheia status <case-dir> [--json]\n"
+        "  aletheia report <case-dir> [--format html|json] [--out FILE]\n"
+        "  aletheia protect [--case <case-dir>] <device> on|off|status\n"
+        "  aletheia dashboard [--cases-root DIR] [--port PORT]\n"
+        "  aletheia gui [--cases-root DIR]\n",
+        ALETHEIA_VERSION);
 }
 
 int main(int argc, char **argv)
@@ -1212,7 +1212,7 @@ int main(int argc, char **argv)
     if (strcmp(cmd, "protect") == 0)
         return cmd_protect(argc - rest, argv + rest);
     if (strcmp(cmd, "version") == 0 || strcmp(cmd, "--version") == 0) {
-        printf("vestara %s\n", VESTARA_VERSION);
+        printf("aletheia %s\n", ALETHEIA_VERSION);
         return 0;
     }
     usage();

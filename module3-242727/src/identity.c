@@ -45,6 +45,38 @@ static int sysfs_str(const char *path, char *out, size_t cap)
     return 0;
 }
 
+/* Serial number of a whole disk. NVMe has device/serial and virtio has serial.
+ * SCSI, SATA and USB disks have neither: theirs is in the binary SCSI page
+ * 0x80 (byte 1 = page code, bytes 2-3 = length, then the text). */
+static void disk_serial(const char *disk, char *out, size_t cap)
+{
+    static const char *const text[] = { "device/serial", "serial" };
+    char path[PATH_MAX];
+    out[0] = '\0';
+    for (size_t i = 0; i < sizeof(text) / sizeof(text[0]); i++) {
+        snprintf(path, sizeof(path), "/sys/block/%s/%s", disk, text[i]);
+        if (sysfs_str(path, out, cap) == 0 && out[0])
+            return;
+    }
+    snprintf(path, sizeof(path), "/sys/block/%s/device/vpd_pg80", disk);
+    out[0] = '\0';
+    unsigned char page[256];
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return;
+    size_t n = fread(page, 1, sizeof(page), f);
+    fclose(f);
+    if (n < 4 || page[1] != 0x80)
+        return;
+    size_t len = ((size_t)page[2] << 8) | page[3];
+    if (len > n - 4)
+        len = n - 4;
+    if (len >= cap)
+        len = cap - 1;
+    memcpy(out, page + 4, len);
+    out[len] = '\0';
+}
+
 void identity_disk_name(const char *source, char *out, size_t cap)
 {
     const char *base = strrchr(source, '/');
@@ -70,7 +102,7 @@ const char *protection_state(const char *source, char *buf, size_t cap)
     }
     char disk[128], path[PATH_MAX], val[32];
     identity_disk_name(source, disk, sizeof(disk));
-    snprintf(path, sizeof(path), "/sys/block/%s/%s", disk, VESTARA_PROTECT_ATTR);
+    snprintf(path, sizeof(path), "/sys/block/%s/%s", disk, ALETHEIA_PROTECT_ATTR);
     if (sysfs_str(path, val, sizeof(val)) != 0) {
         snprintf(buf, cap, "unsupported");
         return buf;
@@ -121,8 +153,7 @@ int identity_capture(const char *source, char *out, size_t cap)
         if (sysfs_str(size_path, vendor, sizeof(vendor)) != 0) vendor[0] = '\0';
         snprintf(size_path, sizeof(size_path), "/sys/block/%s/device/model", disk);
         if (sysfs_str(size_path, model, sizeof(model)) != 0) model[0] = '\0';
-        snprintf(size_path, sizeof(size_path), "/sys/block/%s/device/serial", disk);
-        if (sysfs_str(size_path, serial, sizeof(serial)) != 0) serial[0] = '\0';
+        disk_serial(disk, serial, sizeof(serial));
         char ro[16] = "0";
         snprintf(size_path, sizeof(size_path), "/sys/block/%s/ro", disk);
         if (sysfs_str(size_path, ro, sizeof(ro)) != 0) snprintf(ro, sizeof(ro), "0");

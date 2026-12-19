@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-#ifndef VESTARA_IDENTITY_H
-#define VESTARA_IDENTITY_H
+#ifndef ALETHEIA_IDENTITY_H
+#define ALETHEIA_IDENTITY_H
 
 #include <stddef.h>
 
@@ -19,4 +19,4 @@ int protection_required(const char *source, char *state, size_t cap);
 /* Return the whole-disk name for /dev/sdX or /dev/sdX1 into out. */
 void identity_disk_name(const char *source, char *out, size_t cap);
 
-#endif /* VESTARA_IDENTITY_H */
+#endif /* ALETHEIA_IDENTITY_H */
