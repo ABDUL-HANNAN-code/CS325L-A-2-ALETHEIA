@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-#ifndef VESTARA_DB_H
-#define VESTARA_DB_H
+#ifndef ALETHEIA_DB_H
+#define ALETHEIA_DB_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -8,11 +8,11 @@
 #if defined(__has_include)
 #  if __has_include(<sqlite3.h>)
 #    include <sqlite3.h>
-#    define VESTARA_HAVE_SQLITE3_H 1
+#    define ALETHEIA_HAVE_SQLITE3_H 1
 #  endif
 #endif
 
-#ifndef VESTARA_HAVE_SQLITE3_H
+#ifndef ALETHEIA_HAVE_SQLITE3_H
 typedef struct sqlite3 sqlite3;
 typedef int (*sqlite3_callback)(void *, int, char **, char **);
 extern int sqlite3_open(const char *, sqlite3 **);
@@ -138,4 +138,4 @@ int db_protection_set(Db *db, const char *device, const char *state);
 int db_protection_list(Db *db, ProtectionRow **out, int *n);
 int db_protection_state(Db *db, const char *device, char *out, size_t cap);
 
-#endif /* VESTARA_DB_H */
+#endif /* ALETHEIA_DB_H */

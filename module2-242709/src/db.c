@@ -550,10 +550,15 @@ int db_evidence_set_verified(Db *db, const char *case_id, const char *id,
     char *q_actual = db_quote(actual_sha256);
     char *q_blake = db_quote(blake2b);
     char *q_time = db_quote(verified_at);
+    /* blake2b is the reference digest. The first successful verification sets
+     * it; a later mismatch or failure must not replace it, or the restored
+     * image could never verify again. The digest of a mismatching image is
+     * kept in its VERIFICATION_MISMATCH custody event. */
     int rc = db_execf(db,
-        "UPDATE evidence SET status=%s, verified_sha256=%s, blake2b=%s, verified_at=%s"
+        "UPDATE evidence SET status=%s, verified_sha256=%s, verified_at=%s,"
+        " blake2b=CASE WHEN blake2b='' AND %s='verified' THEN %s ELSE blake2b END"
         " WHERE case_id=%s AND id=%s;",
-        q_status, q_actual, q_blake, q_time, q_case, q_id);
+        q_status, q_actual, q_time, q_status, q_blake, q_case, q_id);
     free(q_case); free(q_id); free(q_status); free(q_actual); free(q_blake); free(q_time);
     return rc;
 }

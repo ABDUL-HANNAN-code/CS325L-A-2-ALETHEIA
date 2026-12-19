@@ -5,7 +5,8 @@
  *   - main thread appends queued events to the hash-linked SQLite journal
  *   - detached checkpoint thread periodically forks/execs chain_check and
  *     reads its verdict from pipe P3
- *   - SIGTERM/SIGINT: stop, drain the queue, commit, write a final checkpoint
+ *   - SIGTERM/SIGINT: close the FIFO to new senders, journal everything that
+ *     was already sent, then write a final checkpoint
  *   - SIGUSR1: log the current journal tail and entry count
  *   - SIGPIPE: ignored; a closed FIFO is reported as an error code
  */
@@ -23,6 +24,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -30,6 +32,7 @@
 
 #define QUEUE_CAP 1024
 #define EVENT_LINE_MAX 2048
+#define DRAIN_LIMIT_MS 3000 /* a sender that never closes cannot block exit */
 
 static volatile sig_atomic_t g_stop = 0;
 static volatile sig_atomic_t g_status = 0;
@@ -43,6 +46,7 @@ static pthread_mutex_t g_db_lock = PTHREAD_MUTEX_INITIALIZER;
 static sem_t g_pending; /* queued events (M5) */
 static sem_t g_qspace;  /* free queue slots */
 static sem_t g_ck_done; /* checkpoint thread finished */
+static sem_t g_ls_done; /* listener thread finished */
 
 static char g_queue[QUEUE_CAP][EVENT_LINE_MAX];
 static int g_qhead, g_qtail, g_qcount;
@@ -167,8 +171,8 @@ static void enqueue_line(const char *line)
             vlog("ERROR", "event queue wait failed");
             return;
         }
-        if (g_stop)
-            return;
+        /* Interrupted by a signal: keep waiting. The main thread empties the
+         * queue until this thread has finished, so a slot always frees up. */
     }
     pthread_mutex_lock(&g_q_lock);
     snprintf(g_queue[g_qtail], EVENT_LINE_MAX, "%s", line);
@@ -193,14 +197,77 @@ static int dequeue_line(char *out, size_t cap)
     return 1;
 }
 
+typedef struct {
+    int fd;
+    const char *path;
+} Fifo;
+
+static long long now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* Queue every complete line in buf; return the bytes of a trailing fragment. */
+static size_t split_lines(char *buf, size_t used)
+{
+    buf[used] = '\0';
+    char *start = buf;
+    char *nl;
+    while ((nl = strchr(start, '\n')) != NULL) {
+        *nl = '\0';
+        if (*start)
+            enqueue_line(start);
+        start = nl + 1;
+    }
+    size_t left = strlen(start);
+    memmove(buf, start, left);
+    return left;
+}
+
+/* Stop accepting events without losing any. The daemon holds the FIFO O_RDWR,
+ * so it counts as a writer and would never see end-of-file. Replace that
+ * descriptor with a read-only one and unlink the name: new senders then fail
+ * to open it and append to the journal themselves, and read() returns 0 once
+ * the last existing sender has closed and the pipe is empty. */
+static void drain_fifo(Fifo *f, char *buf, size_t cap, size_t used)
+{
+    int rd = open(f->path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (rd >= 0) {
+        unlink(f->path);
+        close(f->fd);
+        f->fd = rd;
+    }
+    long long deadline = now_ms() + DRAIN_LIMIT_MS;
+    while (now_ms() < deadline) {
+        ssize_t r = read(f->fd, buf + used, cap - 1 - used);
+        if (r > 0) {
+            used = split_lines(buf, used + (size_t)r);
+            continue;
+        }
+        if (r == 0)
+            return; /* every sender has closed: nothing is left behind */
+        if (errno == EINTR)
+            continue;
+        if (errno != EAGAIN)
+            break;
+        if (rd < 0)
+            return; /* still O_RDWR: an empty pipe is the best we can see */
+        struct pollfd pfd = { .fd = f->fd, .events = POLLIN };
+        poll(&pfd, 1, 50);
+    }
+    vlog("WARN", "a sender kept custody.fifo open during shutdown");
+}
+
 static void *listener_thread(void *arg)
 {
-    int fd = *(int *)arg;
-    char buf[65536];
+    Fifo *f = arg;
+    static char buf[65536];
     size_t used = 0;
 
     while (!g_stop) {
-        struct pollfd pfd = { .fd = fd, .events = POLLIN };
+        struct pollfd pfd = { .fd = f->fd, .events = POLLIN };
         int pr = poll(&pfd, 1, 200);
         if (pr < 0) {
             if (errno == EINTR)
@@ -210,30 +277,18 @@ static void *listener_thread(void *arg)
         if (pr == 0)
             continue;
 
-        ssize_t r = read(fd, buf + used, sizeof(buf) - 1 - used);
+        ssize_t r = read(f->fd, buf + used, sizeof(buf) - 1 - used);
         if (r < 0) {
             if (errno == EINTR || errno == EAGAIN)
                 continue;
             vlog("ERROR", "custody fifo read failed: %s", strerror(errno));
             break;
         }
-        if (r == 0)
-            continue;
-        used += (size_t)r;
-        buf[used] = '\0';
-
-        char *start = buf;
-        char *nl;
-        while ((nl = strchr(start, '\n')) != NULL) {
-            *nl = '\0';
-            if (*start)
-                enqueue_line(start);
-            start = nl + 1;
-        }
-        size_t left = strlen(start);
-        memmove(buf, start, left);
-        used = left;
+        if (r > 0)
+            used = split_lines(buf, used + (size_t)r);
     }
+    drain_fifo(f, buf, sizeof(buf), used);
+    sem_post(&g_ls_done);
     return NULL;
 }
 
@@ -315,8 +370,14 @@ int main(int argc, char **argv)
 
     if (ensure_fifo(fifo, 0660) != 0)
         die("cannot create custody fifo %s: %s", fifo, strerror(errno));
-    int fd = open_fifo_reader(fifo);
-    if (fd < 0)
+    /* One daemon per case: two listeners would split the events between them. */
+    char lockpath[PATH_MAX + 8];
+    snprintf(lockpath, sizeof(lockpath), "%s.lock", fifo);
+    int lockfd = open(lockpath, O_RDWR | O_CREAT | O_CLOEXEC, 0660);
+    if (lockfd < 0 || flock(lockfd, LOCK_EX | LOCK_NB) != 0)
+        die("custodyd is already running for case %s", g_case);
+    Fifo listen_fifo = { .fd = open_fifo_reader(fifo), .path = fifo };
+    if (listen_fifo.fd < 0)
         die("cannot open custody fifo %s: %s", fifo, strerror(errno));
 
     if (db_open(&g_db, g_dbpath) != 0 || db_init_schema(&g_db) != 0)
@@ -330,9 +391,10 @@ int main(int argc, char **argv)
     sem_init(&g_pending, 0, 0);
     sem_init(&g_qspace, 0, QUEUE_CAP);
     sem_init(&g_ck_done, 0, 0);
+    sem_init(&g_ls_done, 0, 0);
 
     pthread_t listener;
-    if (pthread_create(&listener, NULL, listener_thread, &fd) != 0)
+    if (pthread_create(&listener, NULL, listener_thread, &listen_fifo) != 0)
         die("cannot start listener thread");
 
     pthread_attr_t attr;
@@ -366,8 +428,12 @@ int main(int argc, char **argv)
         }
     }
 
-    /* Stop acceptance, drain what is already queued, then commit a final
-     * checkpoint before closing the database. */
+    /* The listener is now emptying the FIFO into the queue. Keep journaling
+     * until it has finished, then write the final checkpoint. */
+    while (sem_trywait(&g_ls_done) != 0) {
+        wait_pending(50);
+        drain_queue();
+    }
     pthread_join(listener, NULL);
     drain_queue();
     while (sem_wait(&g_ck_done) != 0 && errno == EINTR)
@@ -376,9 +442,12 @@ int main(int argc, char **argv)
     vlog("INFO", "final checkpoint written; shutting down");
 
     db_close(&g_db);
-    close(fd);
+    close(listen_fifo.fd);
+    ensure_fifo(fifo, 0660); /* put the name back for the next start */
+    close(lockfd);
     sem_destroy(&g_pending);
     sem_destroy(&g_qspace);
     sem_destroy(&g_ck_done);
+    sem_destroy(&g_ls_done);
     return 0;
 }

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* protect_ctl: userspace side of the VESTARA evidence write-protection flag.
+/* protect_ctl: userspace side of the ALETHEIA evidence write-protection flag.
  *
  * The optional Linux block-layer patch (extra-feature/kernel) exports
- *   /sys/block/<disk>/vestara_protected   (0 = unprotected, 1 = protected)
+ *   /sys/block/<disk>/aletheia_protected   (0 = unprotected, 1 = protected)
  * and rejects writes to a protected gendisk. This tool flips the attribute,
  * reports its state, and optionally records the state and an audit event in
  * a case database.
@@ -28,7 +28,7 @@ static int protection_attr(const char *device, char *disk_out, size_t disk_cap,
     const char *base = strrchr(device, '/');
     base = base ? base + 1 : device;
     snprintf(disk_out, disk_cap, "%s", base);
-    snprintf(path_out, path_cap, "/sys/block/%s/" VESTARA_PROTECT_ATTR, base);
+    snprintf(path_out, path_cap, "/sys/block/%s/" ALETHEIA_PROTECT_ATTR, base);
     if (access(path_out, R_OK) == 0)
         return 0;
 
@@ -41,7 +41,7 @@ static int protection_attr(const char *device, char *disk_out, size_t disk_cap,
             const char *parent = strrchr(resolved, '/');
             if (parent && parent[1]) {
                 snprintf(disk_out, disk_cap, "%s", parent + 1);
-                snprintf(path_out, path_cap, "/sys/block/%s/" VESTARA_PROTECT_ATTR,
+                snprintf(path_out, path_cap, "/sys/block/%s/" ALETHEIA_PROTECT_ATTR,
                          parent + 1);
                 return 0;
             }
@@ -110,7 +110,7 @@ static void record_state(const char *db_path, const char *case_id,
         snprintf(cdir, sizeof(cdir), "%.*s", slash ? (int)(slash - db_path) : 1,
                  slash ? db_path : ".");
         char fifo[PATH_MAX];
-        snprintf(fifo, sizeof(fifo), "%s/runtime/" VESTARA_FIFO_CUSTODY, cdir);
+        snprintf(fifo, sizeof(fifo), "%s/runtime/" ALETHEIA_FIFO_CUSTODY, cdir);
         if (send_fifo_line(fifo, line, 200) != 0)
             db_append_event(&db, case_id, "protect_ctl", event, base, detail_san, NULL);
     }
@@ -140,7 +140,7 @@ int main(int argc, char **argv)
 
     if (strcmp(action, "status") == 0) {
         if (!found) {
-            printf("PROTECT|%s|unsupported|%s\n", disk, VESTARA_PROTECT_ATTR " not present");
+            printf("PROTECT|%s|unsupported|%s\n", disk, ALETHEIA_PROTECT_ATTR " not present");
             return 1;
         }
         char state[32] = "unknown";
@@ -156,7 +156,7 @@ int main(int argc, char **argv)
     if (strcmp(action, "on") != 0 && strcmp(action, "off") != 0)
         die("second argument must be on, off or status");
     if (!found) {
-        printf("PROTECT|%s|unsupported|%s\n", disk, VESTARA_PROTECT_ATTR " not present");
+        printf("PROTECT|%s|unsupported|%s\n", disk, ALETHEIA_PROTECT_ATTR " not present");
         return 1;
     }
 
