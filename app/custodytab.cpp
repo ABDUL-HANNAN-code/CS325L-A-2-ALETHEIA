@@ -3,7 +3,6 @@
 
 #include "mainwindow.h"
 
-#include <QDir>
 #include <QFileInfo>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -13,7 +12,6 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPlainTextEdit>
-#include <QProcess>
 #include <QPushButton>
 #include <QSplitter>
 #include <QTableWidget>
@@ -49,15 +47,17 @@ CustodyTab::CustodyTab(MainWindow *window, QWidget *parent)
     m_chainState->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_checkpoint = new QLabel(QStringLiteral("No checkpoint recorded."), sumBox);
     m_checkpoint->setWordWrap(true);
+    m_servicesLabel = new QLabel(QStringLiteral("Services: unknown"), sumBox);
     auto *btnRow = new QHBoxLayout();
     auto *checkBtn = new QPushButton(QStringLiteral("Re-check chain (chain_check)"), sumBox);
     checkBtn->setObjectName("primary");
-    auto *daemonBtn = new QPushButton(QStringLiteral("Start custody daemon"), sumBox);
+    auto *daemonBtn = new QPushButton(QStringLiteral("Start services"), sumBox);
     btnRow->addWidget(checkBtn);
     btnRow->addWidget(daemonBtn);
     btnRow->addStretch(1);
     sumLayout->addWidget(m_chainState);
     sumLayout->addWidget(m_checkpoint);
+    sumLayout->addWidget(m_servicesLabel);
     sumLayout->addLayout(btnRow);
     right->addWidget(sumBox);
 
@@ -137,6 +137,7 @@ CustodyTab::CustodyTab(MainWindow *window, QWidget *parent)
     connect(m_window, &MainWindow::statusChanged, this, &CustodyTab::setStatus);
     connect(m_window, &MainWindow::casesChanged, this, &CustodyTab::setCases);
     connect(m_window, &MainWindow::caseDirChanged, this, &CustodyTab::setCaseDir);
+    connect(m_window, &MainWindow::servicesChanged, m_servicesLabel, &QLabel::setText);
     connect(m_window, &MainWindow::commandFinished, this, &CustodyTab::onCommandFinished);
     setCases(m_window->caseDirs());
     setCaseDir(m_window->currentCaseDir());
@@ -272,21 +273,17 @@ void CustodyTab::checkChain()
 {
     if (m_caseDir.isEmpty())
         return;
-    m_output->appendPlainText(QStringLiteral("$ vestara custody-check %1 --json").arg(m_caseDir));
-    m_window->runVestara({QStringLiteral("custody-check"), m_caseDir, QStringLiteral("--json")}, m_caseDir);
+    m_output->appendPlainText(QStringLiteral("$ aletheia custody-check %1 --json").arg(m_caseDir));
+    m_window->runAletheia({QStringLiteral("custody-check"), m_caseDir, QStringLiteral("--json")}, m_caseDir);
 }
 
 void CustodyTab::startDaemon()
 {
     if (m_caseDir.isEmpty())
         return;
-    qint64 pid = 0;
-    const bool ok = QProcess::startDetached(m_window->vestaraBin(),
-                                            {QStringLiteral("daemon"), m_caseDir,
-                                             QStringLiteral("--interval"), QStringLiteral("30")},
-                                            QDir::currentPath(), &pid);
-    m_output->appendPlainText(ok ? QStringLiteral("custodyd started (pid %1)").arg(pid)
-                                 : QStringLiteral("failed to start custodyd"));
+    m_output->appendPlainText(m_window->startServices()
+        ? QStringLiteral("custodyd and aletheia-verify are running")
+        : QStringLiteral("services did not start; see runtime/custodyd.log and runtime/verify.log"));
 }
 
 void CustodyTab::protectStatus() { runProtect(QStringLiteral("status")); }
@@ -304,8 +301,8 @@ void CustodyTab::runProtect(const QString &action)
     if (!m_caseDir.isEmpty())
         args << QStringLiteral("--case") << m_caseDir;
     args << device << action;
-    m_output->appendPlainText(QStringLiteral("$ vestara %1").arg(args.join(' ')));
-    m_window->runVestara(args, m_caseDir);
+    m_output->appendPlainText(QStringLiteral("$ aletheia %1").arg(args.join(' ')));
+    m_window->runAletheia(args, m_caseDir);
 }
 
 void CustodyTab::onCommandFinished(const QStringList &args, int code,

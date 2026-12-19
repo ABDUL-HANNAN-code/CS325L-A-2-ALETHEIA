@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#ifndef VESTARA_CUSTODYTAB_H
-#define VESTARA_CUSTODYTAB_H
+#ifndef ALETHEIA_CUSTODYTAB_H
+#define ALETHEIA_CUSTODYTAB_H
 
 #include <QJsonObject>
 #include <QWidget>
@@ -43,6 +43,7 @@ private:
     QListWidget *m_cases = nullptr;
     QLabel *m_chainState = nullptr;
     QLabel *m_checkpoint = nullptr;
+    QLabel *m_servicesLabel = nullptr;
     QTableWidget *m_custody = nullptr;
     QTableWidget *m_checkpoints = nullptr;
     QTableWidget *m_protection = nullptr;
@@ -50,4 +51,4 @@ private:
     QPlainTextEdit *m_output = nullptr;
 };
 
-#endif // VESTARA_CUSTODYTAB_H
+#endif // ALETHEIA_CUSTODYTAB_H

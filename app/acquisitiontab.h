@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#ifndef VESTARA_ACQUISITIONTAB_H
-#define VESTARA_ACQUISITIONTAB_H
+#ifndef ALETHEIA_ACQUISITIONTAB_H
+#define ALETHEIA_ACQUISITIONTAB_H
 
 #include <QJsonObject>
 #include <QWidget>
@@ -66,4 +66,4 @@ private:
     bool m_haveStatus = false;
 };
 
-#endif // VESTARA_ACQUISITIONTAB_H
+#endif // ALETHEIA_ACQUISITIONTAB_H

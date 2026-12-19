@@ -115,7 +115,7 @@ void VerificationTab::setStatus(const QJsonObject &status)
 {
     if (status.isEmpty() || !status.value("case").isObject()) {
         m_overview->setText(QStringLiteral("No case loaded. Create a case with:\n"
-                                           "vestara init <case-dir> --case-id ID --examiner NAME"));
+                                           "aletheia init <case-dir> --case-id ID --examiner NAME"));
         m_evidence->setRowCount(0);
         m_timeline->clear();
         m_evidence->setRowCount(0);
@@ -217,8 +217,8 @@ void VerificationTab::verifySelected()
         return;
     }
     const QString id = m_evidence->item(row, 0)->text();
-    m_output->appendPlainText(QStringLiteral("$ vestara verify %1 %2").arg(m_caseDir, id));
-    m_window->runVestara({QStringLiteral("verify"), m_caseDir, id}, m_caseDir);
+    m_output->appendPlainText(QStringLiteral("$ aletheia verify %1 %2").arg(m_caseDir, id));
+    m_window->runAletheia({QStringLiteral("verify"), m_caseDir, id}, m_caseDir);
 }
 
 void VerificationTab::saveReportHtml() { saveReport(QStringLiteral("html")); }
@@ -234,14 +234,14 @@ void VerificationTab::saveReport(const QString &format)
     if (m_window->status().value("case").isObject())
         caseId = m_window->status().value("case").toObject().value("case_id").toString(caseId);
     const QString ext = format == QStringLiteral("json") ? QStringLiteral("json") : QStringLiteral("html");
-    const QString suggested = QStringLiteral("vestara-%1-report.%2").arg(caseId, ext);
+    const QString suggested = QStringLiteral("aletheia-%1-report.%2").arg(caseId, ext);
     const QString path = QFileDialog::getSaveFileName(
-        this, QStringLiteral("Save VESTARA %1 report").arg(ext.toUpper()), suggested,
+        this, QStringLiteral("Save ALETHEIA %1 report").arg(ext.toUpper()), suggested,
         ext == QStringLiteral("json") ? QStringLiteral("JSON files (*.json)") : QStringLiteral("HTML files (*.html)"));
     if (path.isEmpty())
         return;
-    m_output->appendPlainText(QStringLiteral("$ vestara report %1 --format %2 --out %3").arg(m_caseDir, format, path));
-    m_window->runVestara({QStringLiteral("report"), m_caseDir, QStringLiteral("--format"), format,
+    m_output->appendPlainText(QStringLiteral("$ aletheia report %1 --format %2 --out %3").arg(m_caseDir, format, path));
+    m_window->runAletheia({QStringLiteral("report"), m_caseDir, QStringLiteral("--format"), format,
                           QStringLiteral("--out"), path});
 }
 

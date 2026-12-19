@@ -186,7 +186,7 @@ void AcquisitionTab::refreshSourceInfo()
     // protect_ctl for the live kernel flag state.
     if (!fi.isFile()) {
         QProcess p;
-        p.start(m_window->vestaraBin(), {QStringLiteral("protect"), path, QStringLiteral("status")});
+        p.start(m_window->aletheiaBin(), {QStringLiteral("protect"), path, QStringLiteral("status")});
         if (p.waitForFinished(3000)) {
             const QString out = QString::fromLocal8Bit(p.readAllStandardOutput());
             const QString state = out.contains(QStringLiteral("|protected|")) ? QStringLiteral("protected")
@@ -233,8 +233,8 @@ void AcquisitionTab::onProtectToggled(bool checked)
     if (!m_caseDir.isEmpty())
         args << QStringLiteral("--case") << m_caseDir;
     args << device << action;
-    m_output->appendPlainText(QStringLiteral("$ vestara %1").arg(args.join(' ')));
-    m_window->runVestara(args, m_caseDir);
+    m_output->appendPlainText(QStringLiteral("$ aletheia %1").arg(args.join(' ')));
+    m_window->runAletheia(args, m_caseDir);
 }
 
 static QString stateFromProgressFile(const QString &caseDir, QJsonObject *out)
@@ -339,7 +339,7 @@ void AcquisitionTab::onEvidenceSelected(int index)
 void AcquisitionTab::startAcquisition()
 {
     if (m_caseDir.isEmpty()) {
-        m_output->appendPlainText(QStringLiteral("No case selected. Initialize one with vestara init."));
+        m_output->appendPlainText(QStringLiteral("No case selected. Initialize one with aletheia init."));
         return;
     }
     const QString source = m_source->text().trimmed();
@@ -354,13 +354,13 @@ void AcquisitionTab::startAcquisition()
     args << QStringLiteral("--algo") << m_algo->currentData().toString();
     if (m_allowUnprotected->isChecked())
         args << QStringLiteral("--allow-unprotected");
-    m_output->appendPlainText(QStringLiteral("$ vestara %1").arg(args.join(' ')));
+    m_output->appendPlainText(QStringLiteral("$ aletheia %1").arg(args.join(' ')));
     m_acquiring = true;
     m_startBtn->setEnabled(false);
     m_progress->setValue(0);
     m_progressStatus->setText(QStringLiteral("running · starting"));
     m_progressBytes->setText(QStringLiteral("0 B / 0 B"));
-    if (m_window->runVestara(args, m_caseDir))
+    if (m_window->runAletheia(args, m_caseDir))
         m_timer->start();
     else
         m_acquiring = false;

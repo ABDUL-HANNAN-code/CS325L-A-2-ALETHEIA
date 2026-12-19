@@ -1,6 +1,6 @@
 QT += core gui widgets
 
-TARGET = vestara-gui
+TARGET = aletheia-gui
 TEMPLATE = app
 CONFIG += c++17 release warn_on
 DESTDIR = $$PWD/../build

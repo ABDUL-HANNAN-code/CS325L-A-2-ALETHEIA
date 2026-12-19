@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#ifndef VESTARA_VERIFICATIONTAB_H
-#define VESTARA_VERIFICATIONTAB_H
+#ifndef ALETHEIA_VERIFICATIONTAB_H
+#define ALETHEIA_VERIFICATIONTAB_H
 
 #include <QJsonObject>
 #include <QWidget>
@@ -44,4 +44,4 @@ private:
     QPlainTextEdit *m_output = nullptr;
 };
 
-#endif // VESTARA_VERIFICATIONTAB_H
+#endif // ALETHEIA_VERIFICATIONTAB_H

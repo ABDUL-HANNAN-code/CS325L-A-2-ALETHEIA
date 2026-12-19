@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#ifndef VESTARA_MAINWINDOW_H
-#define VESTARA_MAINWINDOW_H
+#ifndef ALETHEIA_MAINWINDOW_H
+#define ALETHEIA_MAINWINDOW_H
 
 #include <QJsonObject>
 #include <QMainWindow>
@@ -9,7 +9,9 @@
 
 class QComboBox;
 class QLabel;
+class QPushButton;
 class QTabWidget;
+class QTimer;
 
 class MainWindow : public QMainWindow
 {
@@ -18,20 +20,27 @@ public:
     explicit MainWindow(const QString &casesRoot, const QString &initialCase = QString(),
                         QWidget *parent = nullptr);
 
-    QString vestaraBin() const;
+    QString aletheiaBin() const;
     QString casesRoot() const { return m_casesRoot; }
     QString currentCaseDir() const { return m_caseDir; }
     QJsonObject status() const { return m_status; }
     QStringList caseDirs() const { return m_caseDirs; }
     bool isBusy() const;
 
-    bool runVestara(const QStringList &args, const QString &reloadDir = QString());
+    bool runAletheia(const QStringList &args, const QString &reloadDir = QString());
     void selectCase(const QString &dir);
+
+    /* Start custodyd and aletheia-verify for the open case, unless they
+     * already listen. Returns true when both are listening. */
+    bool startServices();
+    void stopServices();
+    void shutdown();
 
 signals:
     void statusChanged(const QJsonObject &status);
     void casesChanged(const QStringList &dirs);
     void caseDirChanged(const QString &dir);
+    void servicesChanged(const QString &text);
     void commandStarted(const QStringList &args);
     void commandFinished(const QStringList &args, int exitCode,
                          const QString &out, const QString &err);
@@ -47,6 +56,10 @@ private:
     void loadStatus(const QString &dir);
     void scanProcessOutput();
     void updateHeader();
+    void startService(const QString &name, const QStringList &args, const QString &log);
+    void updateServices();
+    void pollCase();
+    QString caseFingerprint() const;
 
     QString m_casesRoot;
     QString m_caseDir;
@@ -57,6 +70,11 @@ private:
     QLabel *m_badge = nullptr;
     QTabWidget *m_tabs = nullptr;
     QProcess *m_proc = nullptr;
+    QPushButton *m_services = nullptr;
+    QTimer *m_poll = nullptr;
+    QList<QProcess *> m_children;   // services this window started
+    QString m_childrenDir;          // the case they serve
+    QString m_fingerprint;
     QStringList m_procArgs;
     QString m_procReloadDir;
     QString m_out;
@@ -64,4 +82,4 @@ private:
     bool m_busy = false;
 };
 
-#endif // VESTARA_MAINWINDOW_H
+#endif // ALETHEIA_MAINWINDOW_H

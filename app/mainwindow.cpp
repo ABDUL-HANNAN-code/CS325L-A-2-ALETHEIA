@@ -7,7 +7,10 @@
 
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QJsonDocument>
@@ -16,35 +19,40 @@
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTabWidget>
+#include <QThread>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
 
-static QString findVestaraBinary()
+#include <fcntl.h>
+#include <unistd.h>
+
+static QString findAletheiaBinary()
 {
-    const QByteArray env = qgetenv("VESTARA_BIN");
+    const QByteArray env = qgetenv("ALETHEIA_BIN");
     if (!env.isEmpty() && QFileInfo::exists(QString::fromLocal8Bit(env)))
         return QString::fromLocal8Bit(env);
     const QString appDir = QCoreApplication::applicationDirPath();
     const QStringList candidates = {
-        appDir + "/vestara",
-        appDir + "/../vestara",
-        appDir + "/../build/vestara",
-        QDir::currentPath() + "/build/vestara",
-        QDir::currentPath() + "/vestara",
+        appDir + "/aletheia",
+        appDir + "/../aletheia",
+        appDir + "/../build/aletheia",
+        QDir::currentPath() + "/build/aletheia",
+        QDir::currentPath() + "/aletheia",
     };
     for (const QString &c : candidates) {
         QFileInfo fi(c);
         if (fi.exists() && fi.isExecutable())
             return fi.absoluteFilePath();
     }
-    const QString found = QStandardPaths::findExecutable("vestara");
-    return found.isEmpty() ? QStringLiteral("vestara") : found;
+    const QString found = QStandardPaths::findExecutable("aletheia");
+    return found.isEmpty() ? QStringLiteral("aletheia") : found;
 }
 
 MainWindow::MainWindow(const QString &casesRoot, const QString &initialCase, QWidget *parent)
     : QMainWindow(parent), m_casesRoot(QDir(casesRoot).absolutePath())
 {
-    setWindowTitle(QStringLiteral("VESTARA OS — Forensic Workstation"));
+    setWindowTitle(QStringLiteral("ALETHEIA OS — Forensic Workstation"));
     resize(1280, 860);
 
     auto *central = new QWidget(this);
@@ -56,7 +64,7 @@ MainWindow::MainWindow(const QString &casesRoot, const QString &initialCase, QWi
     top->setObjectName("topbar");
     auto *topLayout = new QHBoxLayout(top);
     topLayout->setContentsMargins(20, 12, 20, 12);
-    auto *title = new QLabel(QStringLiteral("VESTARA OS"), top);
+    auto *title = new QLabel(QStringLiteral("ALETHEIA OS"), top);
     title->setObjectName("brand");
     m_header = new QLabel(QStringLiteral("No case selected"), top);
     m_header->setObjectName("caseHeader");
@@ -74,11 +82,14 @@ MainWindow::MainWindow(const QString &casesRoot, const QString &initialCase, QWi
     topLayout->addWidget(comboLabel);
     topLayout->addWidget(m_combo);
     topLayout->addWidget(refresh);
+    m_services = new QPushButton(QStringLiteral("Start services"), top);
+    m_services->setToolTip(QStringLiteral("custodyd and aletheia-verify for the open case"));
+    topLayout->addWidget(m_services);
     layout->addWidget(top);
 
     m_tabs = new QTabWidget(central);
-    m_tabs->addTab(new VerificationTab(this), QStringLiteral("Member 1 · Verification & Reports (242757)"));
-    m_tabs->addTab(new CustodyTab(this), QStringLiteral("Member 2 · Custody & Protection (242709)"));
+    m_tabs->addTab(new VerificationTab(this), QStringLiteral("Member 1 · Verification && Reports (242757)"));
+    m_tabs->addTab(new CustodyTab(this), QStringLiteral("Member 2 · Custody && Protection (242709)"));
     m_tabs->addTab(new AcquisitionTab(this), QStringLiteral("Member 3 · Acquisition (242727)"));
     layout->addWidget(m_tabs, 1);
     setCentralWidget(central);
@@ -125,6 +136,18 @@ MainWindow::MainWindow(const QString &casesRoot, const QString &initialCase, QWi
             this, &MainWindow::onComboChanged);
     connect(refresh, &QPushButton::clicked, this, &MainWindow::onRefreshClicked);
 
+    connect(m_services, &QPushButton::clicked, this, [this]() {
+        if (m_children.isEmpty())
+            startServices();
+        else
+            stopServices();
+    });
+    // The services write to the case on their own; show it without a click.
+    m_poll = new QTimer(this);
+    m_poll->setInterval(1000);
+    connect(m_poll, &QTimer::timeout, this, &MainWindow::pollCase);
+    m_poll->start();
+
     reloadCases();
     if (!initialCase.isEmpty()) {
         const QString abs = QDir(initialCase).absolutePath();
@@ -132,9 +155,9 @@ MainWindow::MainWindow(const QString &casesRoot, const QString &initialCase, QWi
     }
 }
 
-QString MainWindow::vestaraBin() const
+QString MainWindow::aletheiaBin() const
 {
-    return findVestaraBinary();
+    return findAletheiaBinary();
 }
 
 bool MainWindow::isBusy() const
@@ -171,6 +194,7 @@ void MainWindow::reloadCases()
     else if (!dirs.isEmpty()) {
         m_combo->setCurrentIndex(0);
         blocker.unblock();
+        emit casesChanged(dirs);    // fill the lists before choosing a case
         selectCase(dirs.first());
         return;
     } else {
@@ -193,8 +217,11 @@ void MainWindow::selectCase(const QString &dir)
         QSignalBlocker blocker(m_combo);
         m_combo->setCurrentIndex(idx);
     }
+    if (!m_children.isEmpty() && m_childrenDir != m_caseDir)
+        stopServices();             // services belong to one case
     loadStatus(m_caseDir);
     emit caseDirChanged(m_caseDir);
+    updateServices();
 }
 
 void MainWindow::onComboChanged(int index)
@@ -207,15 +234,144 @@ void MainWindow::onComboChanged(int index)
 void MainWindow::loadStatus(const QString &dir)
 {
     QProcess p;
-    p.start(vestaraBin(), {QStringLiteral("status"), dir, QStringLiteral("--json")});
+    p.start(aletheiaBin(), {QStringLiteral("status"), dir, QStringLiteral("--json")});
     if (!p.waitForFinished(8000) || p.exitCode() != 0) {
         m_status = QJsonObject();
     } else {
         const QJsonDocument doc = QJsonDocument::fromJson(p.readAllStandardOutput());
         m_status = doc.isObject() ? doc.object() : QJsonObject();
     }
+    m_fingerprint = caseFingerprint();
     updateHeader();
     emit statusChanged(m_status);
+}
+
+/* Changes whenever a service commits: SQLite writes the WAL, then the file. */
+QString MainWindow::caseFingerprint() const
+{
+    QString fp = m_caseDir;
+    for (const char *name : {"/case.db", "/case.db-wal"}) {
+        const QFileInfo fi(m_caseDir + QLatin1String(name));
+        fp += QStringLiteral("|%1:%2").arg(fi.size())
+                  .arg(fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : 0);
+    }
+    return fp;
+}
+
+void MainWindow::pollCase()
+{
+    if (m_caseDir.isEmpty())
+        return;
+    updateServices();
+    if (!m_busy && caseFingerprint() != m_fingerprint)
+        loadStatus(m_caseDir);
+}
+
+/* A FIFO can be opened for writing only while somebody reads it. */
+static bool hasReader(const QString &fifo)
+{
+    const int fd = ::open(QFile::encodeName(fifo).constData(),
+                          O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    ::close(fd);
+    return true;
+}
+
+static const char kCustodyFifo[] = "/runtime/custody.fifo";
+static const char kEvidenceFifo[] = "/runtime/evidence.fifo";
+
+void MainWindow::startService(const QString &name, const QStringList &args, const QString &log)
+{
+    auto *p = new QProcess(this);
+    p->setObjectName(name);
+    p->setStandardOutputFile(log, QIODevice::Append);
+    p->setStandardErrorFile(log, QIODevice::Append);
+    // Own process group: Ctrl+C in the terminal then reaches only the window,
+    // which stops the services in order.
+    p->setChildProcessModifier([] { ::setpgid(0, 0); });
+    p->start(aletheiaBin(), args);
+    m_children << p;
+}
+
+bool MainWindow::startServices()
+{
+    if (m_caseDir.isEmpty())
+        return false;
+    const QString custody = m_caseDir + QLatin1String(kCustodyFifo);
+    const QString evidence = m_caseDir + QLatin1String(kEvidenceFifo);
+    m_childrenDir = m_caseDir;
+    if (!hasReader(custody))
+        startService(QStringLiteral("custodyd"),
+                     {QStringLiteral("daemon"), m_caseDir, QStringLiteral("--interval"), QStringLiteral("30")},
+                     m_caseDir + QStringLiteral("/runtime/custodyd.log"));
+    if (!hasReader(evidence))
+        startService(QStringLiteral("aletheia-verify"),
+                     {QStringLiteral("verify-service"), m_caseDir},
+                     m_caseDir + QStringLiteral("/runtime/verify.log"));
+    QElapsedTimer t;
+    t.start();
+    while (!(hasReader(custody) && hasReader(evidence)) && t.elapsed() < 3000)
+        QThread::msleep(20);
+    updateServices();
+    return hasReader(custody) && hasReader(evidence);
+}
+
+void MainWindow::stopServices()
+{
+    // The verifier goes first: its last audit event still needs custodyd.
+    for (int i = m_children.size() - 1; i >= 0; --i) {
+        QProcess *p = m_children.at(i);
+        if (p->state() != QProcess::NotRunning) {
+            p->terminate();
+            if (!p->waitForFinished(8000)) {
+                fprintf(stderr, "aletheia-gui: %s did not stop in time\n", qPrintable(p->objectName()));
+                p->kill();
+                p->waitForFinished(1000);
+            }
+        }
+        fprintf(stderr, "aletheia-gui: %s stopped (exit code %d)\n",
+                qPrintable(p->objectName()), p->exitCode());
+        p->deleteLater();
+    }
+    m_children.clear();
+    m_childrenDir.clear();
+    updateServices();
+}
+
+void MainWindow::updateServices()
+{
+    // Forget a service that ended by itself.
+    for (int i = m_children.size() - 1; i >= 0; --i) {
+        if (m_children.at(i)->state() == QProcess::NotRunning)
+            m_children.takeAt(i)->deleteLater();
+    }
+    const bool custody = hasReader(m_caseDir + QLatin1String(kCustodyFifo));
+    const bool evidence = hasReader(m_caseDir + QLatin1String(kEvidenceFifo));
+    QString text = QStringLiteral("Services: custodyd %1, aletheia-verify %2")
+                       .arg(custody ? QStringLiteral("running") : QStringLiteral("stopped"),
+                            evidence ? QStringLiteral("running") : QStringLiteral("stopped"));
+    if (m_children.isEmpty() && custody && evidence)
+        text += QStringLiteral(" (started outside this window)");
+    m_services->setText(m_children.isEmpty() ? QStringLiteral("Start services")
+                                             : QStringLiteral("Stop services"));
+    m_services->setEnabled(!m_caseDir.isEmpty() &&
+                           (!m_children.isEmpty() || !custody || !evidence));
+    emit servicesChanged(text);
+}
+
+/* Runs once, when the window closes or a signal arrives. */
+void MainWindow::shutdown()
+{
+    m_poll->stop();
+    if (m_proc->state() != QProcess::NotRunning) {
+        // SIGTERM: an acquisition keeps its image as .partial before exiting.
+        m_proc->disconnect(this);
+        m_proc->terminate();
+        if (!m_proc->waitForFinished(8000))
+            m_proc->kill();
+    }
+    stopServices();
 }
 
 void MainWindow::updateHeader()
@@ -240,20 +396,24 @@ void MainWindow::updateHeader()
     }
 }
 
-bool MainWindow::runVestara(const QStringList &args, const QString &reloadDir)
+bool MainWindow::runAletheia(const QStringList &args, const QString &reloadDir)
 {
     if (m_busy) {
-        statusBar()->showMessage(QStringLiteral("Another VESTARA operation is still running"), 4000);
+        statusBar()->showMessage(QStringLiteral("Another ALETHEIA operation is still running"), 4000);
         return false;
     }
+    // These commands hand work to the services, so have them listening.
+    const QString cmd = args.value(0);
+    if (cmd == QStringLiteral("acquire") || cmd == QStringLiteral("verify"))
+        startServices();
     m_busy = true;
     m_procArgs = args;
     m_procReloadDir = reloadDir;
     m_out.clear();
     m_err.clear();
     emit commandStarted(args);
-    statusBar()->showMessage(QStringLiteral("vestara %1").arg(args.join(' ')));
-    m_proc->start(vestaraBin(), args);
+    statusBar()->showMessage(QStringLiteral("aletheia %1").arg(args.join(' ')));
+    m_proc->start(aletheiaBin(), args);
     return true;
 }
 
@@ -264,7 +424,7 @@ void MainWindow::onProcessFinished(int exitCode, QProcess::ExitStatus exitStatus
     const QString out = m_out;
     const QString err = m_err;
     const int code = exitStatus == QProcess::NormalExit ? exitCode : 128 + exitCode;
-    statusBar()->showMessage(QStringLiteral("vestara finished with exit code %1").arg(code), 6000);
+    statusBar()->showMessage(QStringLiteral("aletheia finished with exit code %1").arg(code), 6000);
     emit commandFinished(m_procArgs, code, out, err);
     if (!m_procReloadDir.isEmpty()) {
         const QString dir = m_procReloadDir;
@@ -279,7 +439,7 @@ void MainWindow::onProcessError(QProcess::ProcessError error)
 {
     if (error == QProcess::FailedToStart) {
         m_busy = false;
-        const QString msg = QStringLiteral("Failed to start vestara binary: %1").arg(vestaraBin());
+        const QString msg = QStringLiteral("Failed to start aletheia binary: %1").arg(aletheiaBin());
         emit commandFinished(m_procArgs, 127, QString(), msg);
         statusBar()->showMessage(msg, 8000);
         m_procReloadDir.clear();
