@@ -1,0 +1,29 @@
+# boot and devices
+systemd-sysv
+udev
+kmod
+# desktop: X server, window manager, terminal, fonts
+xserver-xorg-core
+xserver-xorg-input-libinput
+xinit
+x11-xserver-utils
+openbox
+xterm
+fonts-dejavu-core
+# ALETHEIA
+libqt6widgets6
+libqt6gui6
+libqt6core6
+qt6-qpa-plugins
+libxcb-cursor0
+python3
+libsqlite3-0
+sqlite3
+# examiner's tools
+e2fsprogs
+util-linux
+fdisk
+procps
+sudo
+nano
+less

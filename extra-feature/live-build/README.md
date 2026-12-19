@@ -1,64 +1,60 @@
-# Building the VESTARA OS extra-feature kernel and Debian 13 live image
+# ALETHEIA OS live image
 
-Target: Debian 13 (trixie) live system with Linux 6.12 and
-`extra-feature/kernel/vestara-protect.patch` applied.
-
-## 1. Build a patched Linux 6.12 kernel package
-
-On a Debian 13 machine with `build-essential bc bison flex libssl-dev
-libelf-dev dpkg-dev` installed:
+`build-live.sh` makes one bootable ISO: Debian 13 (trixie), our patched Linux
+6.12 kernel, and the ALETHEIA programs compiled inside Debian 13.
 
 ```sh
-apt-get source linux
-# or: tar xf /usr/src/linux-source-6.12.tar.xz
-cd linux-6.12*            # or linux-source-6.12
-patch -p1 < /path/to/extra-feature/kernel/vestara-protect.patch
-cp /boot/config-$(uname -r) .config   # or use Debian's config in debian/config/amd64
-make olddefconfig
-make -j"$(nproc)" deb-pkg
+sudo apt install debootstrap debian-archive-keyring squashfs-tools xorriso \
+     mtools grub-pc-bin grub-efi-amd64-bin busybox-static cpio curl \
+     flex bison bc libelf-dev libssl-dev
+
+bash extra-feature/vm/build-kernel.sh linux-6.12                  # patched kernel
+sudo bash extra-feature/live-build/build-live.sh \
+     linux-6.12/arch/x86/boot/bzImage /var/tmp/aletheia-live ALETHEIA-OS.iso
 ```
 
-The generated `../linux-image-6.12*-amd64_*.deb` contains the block-layer
-flag and the `vestara_protected` sysfs attribute.  `build-kernel.sh` wraps
-this recipe.
+It runs on Debian or Ubuntu, WSL included, and downloads about 264 MB of Debian
+packages once. Debian's release signature and every package checksum are
+checked. The script uses `debootstrap` and `grub-mkrescue` directly instead of
+the `live-build` tool, because the kernel is our own and not a Debian package.
 
-## 2. Assemble the live image
+## Result, 19 December 2026
+
+The 231 MiB image boots in QEMU in BIOS and UEFI mode. `test-live.sh ALETHEIA-OS.iso` found the evidence disk
+protected at boot and `dd` refused, then acquired the disk, and Member 1's
+service verified the image. After power-off the disk's SHA-256 was unchanged.
+Output: `../results/live-boot-test.log`.
+
+## Start it
 
 ```sh
-# from a Debian 13 host
-./build-live.sh /path/to/linux-image-6.12*-amd64_*.deb
+qemu-system-x86_64 -enable-kvm -m 2048 -cdrom ALETHEIA-OS.iso
 ```
 
-`build-live.sh` uses `live-build` (`apt-get install live-build`) with
-`--distribution trixie`, installs the patched kernel `.deb` from
-`config/packages.chroot/`, adds the package list in
-`package-lists/vestara.list.chroot` (Qt6 runtime, python3, SQLite, e2fsprogs,
-util-linux, candidate utilities), and runs a chroot hook that installs the
-top-level VESTARA binaries and report/dashboard scripts under
-`/usr/local/vestara` with wrappers in `/usr/local/bin`.
+VirtualBox, VMware and Hyper-V take the ISO as a CD. For a USB stick, write the
+file to the **whole stick**, which erases it:
+`sudo dd if=ALETHEIA-OS.iso of=/dev/sdX bs=4M conv=fsync`.
 
-Build the userspace tree first so the hook can copy the binaries:
+## What happens at boot
 
-```sh
-make            # top-level: build/vestara, build/vestara-gui, workers, ...
-```
+1. `initrd-init` sets `aletheia_protected` to 1 on every disk **before anything
+   is mounted**. Only the live medium itself is mounted, read-only.
+2. The system runs from the ISO, with all changes kept in memory. Nothing on the
+   computer's own disks is touched, and everything is forgotten at power-off.
+   Save images and reports to another disk before shutting down.
+3. A udev rule protects disks that are plugged in later.
+4. The ALETHEIA window opens with both services running, next to a root shell.
 
-Then boot the ISO in a VM and verify:
+To save results, unprotect **only the disk you are writing to**:
+`aletheia protect /dev/sdX off`, then mount it.
 
-```sh
-cat /sys/block/<disk>/vestara_protected
-sudo ./extra-feature/experiment/protection_test.sh graphs/protection_experiment.csv
-```
+## Files
 
-## 3. Manual integration without rebuilding an ISO (development)
-
-On any Debian 13 VM with the patched kernel installed:
-
-```sh
-make
-sudo modprobe loop
-sudo ./extra-feature/experiment/protection_test.sh graphs/protection_experiment.csv
-```
-
-The test script only needs a loop device and will create its own backing
-file; it refuses to touch whole disks mounted on the host.
+| File | Purpose |
+|------|---------|
+| `build-live.sh` | the whole build in six steps; a second run reuses the downloads |
+| `package-lists/aletheia.list.chroot` | Debian packages in the image |
+| `initrd-init` | protects all disks, finds the medium, starts the system |
+| `grub.cfg` | boot menu: desktop, or text console only |
+| `test-live.sh` | boots the image in QEMU and checks all of the above |
+| `overlay/` | desktop session, automatic login, udev rule |

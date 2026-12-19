@@ -1,0 +1,101 @@
+# test-live.sh ALETHEIA-OS.iso bios
+login prompt: True 16s
+$ bind "set enable-bracketed-paste off"; until pgrep custodyd >/dev/null && pgrep -f aletheia-verify >/dev/null; do sleep 0.5; done; sleep 1
+<<0>>
+$ stty cols 200; cat /etc/debian_version; uname -r; grep . /sys/block/s*/aletheia_protected; mount | grep -c " / type overlay"
+13.8
+6.12.0-aletheia
+/sys/block/sda/aletheia_protected:1
+/sys/block/sr0/aletheia_protected:1
+1
+<<0>>
+$ systemctl is-active aletheia-desktop; ps -eo args | grep -E "^[^ ]*(custodyd|aletheia)" | cut -c1-90; systemctl --failed --no-legend
+root@aletheia:~# systemctl is-active aletheia-desktop; ps -eo args | grep -E "^[^ ]*(custodyd|aletheia)" | cut -c1-90; systemctl --failed --no-legend; echo "<<$?>>"
+active
+aletheia-gui --cases-root /root/cases --start-services
+/opt/aletheia/build/custodyd --db /root/cases/CASE-LIVE/case.db --case CASE-LIVE --fifo /r
+/opt/aletheia/build/aletheia-verify --db /root/cases/CASE-LIVE/case.db --case CASE-LIVE --
+<<0>>
+$ dd if=/dev/zero of=/dev/sda bs=4k count=1
+root@aletheia:~# dd if=/dev/zero of=/dev/sda bs=4k count=1; echo "<<$?>>"
+dd: failed to open '/dev/sda': Read-only file system
+<<1>>
+$ cd /root && aletheia acquire cases/CASE-LIVE /dev/sda --id EV-LIVE && cmp cases/CASE-LIVE/evidence/EV-LIVE.raw /dev/sda && echo IDENTICAL
+root@aletheia:~# cd /root && aletheia acquire cases/CASE-LIVE /dev/sda --id EV-LIVE && cmp cases/CASE-LIVE/evidence/EV-LIVE.raw /dev/sda && echo IDENTICAL; echo "<<$?>>"
+ACQ   1%  1048576 / 67108864 bytes
+ACQ  12%  8388608 / 67108864 bytes
+ACQ  64%  42991616 / 67108864 bytes
+ACQ  93%  62914560 / 67108864 bytes
+ACQ 100%  67108864 / 67108864 bytes
+2026-12-19T17:24:51Z [INFO] evidence request for EV-LIVE sent on evidence.fifo
+ACQUIRED|EV-LIVE|c8c0df8e29c168f9b428ccd06f07e93fda8e828727ad0b7661fdfb9d5611696f|67108864|/root/cases/CASE-LIVE/evidence/EV-LIVE.raw
+IDENTICAL
+<<0>>
+$ sleep 2; aletheia status cases/CASE-LIVE | tail -12; aletheia custody-check cases/CASE-LIVE
+sleep 2; aletheia status cases/CASE-LIVE | tail -12; aletheia custody-check cases/CASE-LIVE; echo "<<$?>>"
+root@aletheia:~# sleep 2; aletheia status cases/CASE-LIVE | tail -12; aletheia custody-check cases/CASE-LIVE; echo "<<$?>>"
+CASE|CASE-LIVE|Live examiner|2026-12-19T17:24:42Z|chain_algo=A
+CHAIN|valid|3|8f2c2dc9a332a9019b2ea44c9ce16e780de21a1811b8d328fae39196f0c8ba6e|algo=A
+EVIDENCE|EV-LIVE|verified|67108864||sha256=c8c0df8e29c168f9b428ccd06f07e93fda8e828727ad0b7661fdfb9d5611696f|actual=c8c0df8e29c168f9b428ccd06f07e93fda8e828727ad0b7661fdfb9d5611696f|dest=/root/cases/CASE-LIVE/evidence/EV-LIVE.raw|identity=block;/dev/sda;size=67108864;disk=sda;vendor=QEMU;model=QEMU HARDDISK;serial=ALETHEIA-LIVE-1;ro=0|protection=protected
+COUNT|custody=3|checkpoints=0|evidence=1
+CHAIN|valid|3|8f2c2dc9a332a9019b2ea44c9ce16e780de21a1811b8d328fae39196f0c8ba6e|algo=A
+<<0>>
+{"return": {}}
+$ free -m | sed -n 2p; df -h / | tail -1
+root@aletheia:~# free -m | sed -n 2p; df -h / | tail -1; echo "<<$?>>"
+Mem:            1332         196         786          78         451        1135
+overlay        1000M   75M  925M   8% /
+<<0>>
+powered off, rc 0 1s
+evidence disk unchanged: True
+
+# test-live.sh ALETHEIA-OS.iso uefi
+login prompt: True 21s
+$ bind "set enable-bracketed-paste off"; until pgrep custodyd >/dev/null && pgrep -f aletheia-verify >/dev/null; do sleep 0.5; done; sleep 1
+<<0>>
+$ stty cols 200; cat /etc/debian_version; uname -r; grep . /sys/block/s*/aletheia_protected; mount | grep -c " / type overlay"
+root@aletheia:~# stty cols 200; cat /etc/debian_version; uname -r; grep . /sys/bllock/s*/aletheia_protected; mount | grep -c " / type overlay"; echo "<<$?>>"
+13.8
+6.12.0-aletheia
+/sys/block/sda/aletheia_protected:1
+/sys/block/sr0/aletheia_protected:1
+1
+<<0>>
+$ systemctl is-active aletheia-desktop; ps -eo args | grep -E "^[^ ]*(custodyd|aletheia)" | cut -c1-90; systemctl --failed --no-legend
+root@aletheia:~# systemctl is-active aletheia-desktop; ps -eo args | grep -E "^[^ ]*(custodyd|aletheia)" | cut -c1-90; systemctl --failed --no-legend; echo "<<$?>>"
+active
+aletheia-gui --cases-root /root/cases --start-services
+/opt/aletheia/build/custodyd --db /root/cases/CASE-LIVE/case.db --case CASE-LIVE --fifo /r
+/opt/aletheia/build/aletheia-verify --db /root/cases/CASE-LIVE/case.db --case CASE-LIVE --
+<<0>>
+$ dd if=/dev/zero of=/dev/sda bs=4k count=1
+root@aletheia:~# dd if=/dev/zero of=/dev/sda bs=4k count=1; echo "<<$?>>"
+dd: failed to open '/dev/sda': Read-only file system
+<<1>>
+root@aletheia:~
+$ cd /root && aletheia acquire cases/CASE-LIVE /dev/sda --id EV-LIVE && cmp cases/CASE-LIVE/evidence/EV-LIVE.raw /dev/sda && echo IDENTICAL
+ACQ   1%  1048576 / 67108864 bytes
+ACQ  23%  15728640 / 67108864 bytes
+ACQ  62%  41943040 / 67108864 bytes
+ACQ  92%  61865984 / 67108864 bytes
+ACQ 100%  67108864 / 67108864 bytes
+2026-12-19T17:24:54Z [INFO] evidence request for EV-LIVE sent on evidence.fifo
+ACQUIRED|EV-LIVE|763fe947e2d1b88244a17e136d3b83b0ebde7a80dfd47c173a95dd75d6b06b8b|67108864|/root/cases/CASE-LIVE/evidence/EV-LIVE.raw
+IDENTICAL
+<<0>>
+$ sleep 2; aletheia status cases/CASE-LIVE | tail -12; aletheia custody-check cases/CASE-LIVE
+root@aletheia:~# sleep 2; aletheia status cases/CASE-LIVE | tail -12; aletheia custody-check cases/CASE-LIVE; echo "<<$?>>"
+CASE|CASE-LIVE|Live examiner|2026-12-19T17:24:46Z|chain_algo=A
+CHAIN|valid|3|e22f2223c052d63d21c18918fb9d3a19b71c356b3f97227491742341b0f6dfd9|algo=A
+EVIDENCE|EV-LIVE|verified|67108864||sha256=763fe947e2d1b88244a17e136d3b83b0ebde7a80dfd47c173a95dd75d6b06b8b|actual=763fe947e2d1b88244a17e136d3b83b0ebde7a80dfd47c173a95dd75d6b06b8b|dest=/root/cases/CASE-LIVE/evidence/EV-LIVE.raw|identity=block;/dev/sda;size=67108864;disk=sda;vendor=QEMU;model=QEMU HARDDISK;serial=ALETHEIA-LIVE-1;ro=0|protection=protected
+COUNT|custody=3|checkpoints=0|evidence=1
+CHAIN|valid|3|e22f2223c052d63d21c18918fb9d3a19b71c356b3f97227491742341b0f6dfd9|algo=A
+<<0>>
+{"timestamp": {"seconds": 1797701061, "microseconds": 526963}, "event": "RTC_CHANGE", "data": {"offset": 0, "qom-path": "/machine/unattached/device[5]/rtc"}}
+$ free -m | sed -n 2p; df -h / | tail -1
+root@aletheia:~# free -m | sed -n 2p; df -h / | tail -1; echo "<<$?>>"
+Mem:            1326         194         783          78         451        1132
+overlay         995M   75M  921M   8% /
+<<0>>
+powered off, rc 0 2s
+evidence disk unchanged: True

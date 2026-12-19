@@ -1,0 +1,2 @@
+# A disk plugged in later is protected before anything can open it for writing.
+ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL!="loop*|ram*|zram*|sr*", TEST=="aletheia_protected", IMPORT{cmdline}="aletheia.protect", ENV{aletheia.protect}=="all", ATTR{aletheia_protected}="1"

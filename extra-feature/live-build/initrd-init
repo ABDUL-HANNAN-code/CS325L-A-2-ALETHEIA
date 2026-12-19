@@ -1,0 +1,32 @@
+#!/bin/busybox sh
+# ALETHEIA OS live boot: protect every disk, then run the system from the ISO.
+# Nothing is mounted except the ISO itself; all changes stay in memory.
+/bin/busybox --install -s /bin
+mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t devtmpfs dev /dev
+opt() { grep -qw "$1" /proc/cmdline; }
+protect_all() {
+    opt aletheia.protect=all || return
+    for a in /sys/block/*/aletheia_protected; do
+        case $a in */loop*|*/ram*|*/zram*) ;; *) [ "$(cat $a)" = 1 ] || echo 1 > $a;; esac
+    done
+}
+n=0
+while [ ! -f /cd/live/filesystem.squashfs ]; do
+    protect_all
+    # Only a volume with our label is mounted, read-only, to look inside.
+    # (The ISO 9660 volume name is stored at byte 32808.)
+    for b in /sys/class/block/*; do
+        d=/dev/${b##*/}
+        [ "$(dd if=$d bs=1 skip=32808 count=8 2>/dev/null)" = ALETHEIA ] || continue
+        mount -t iso9660 -o ro $d /cd 2>/dev/null && [ -f /cd/live/filesystem.squashfs ] && break
+        umount /cd 2>/dev/null
+    done
+    n=$((n+1)); [ $n -gt 60 ] && { echo "ALETHEIA: live medium not found"; exec sh; }
+    [ -f /cd/live/filesystem.squashfs ] || sleep 0.5
+done
+protect_all
+mount -t squashfs -o ro,loop /cd/live/filesystem.squashfs /ro
+mount -t tmpfs -o size=75% tmpfs /rw; mkdir /rw/up /rw/work
+mount -t overlay -o lowerdir=/ro,upperdir=/rw/up,workdir=/rw/work overlay /new || exec sh
+for d in proc sys dev; do mount --move /$d /new/$d; done
+exec switch_root /new /sbin/init

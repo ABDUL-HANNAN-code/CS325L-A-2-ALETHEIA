@@ -1,0 +1,13 @@
+[Unit]
+Description=ALETHEIA OS forensic workstation
+After=systemd-user-sessions.service systemd-udev-settle.service
+Conflicts=getty@tty7.service
+
+[Service]
+ExecStart=/usr/bin/xinit /usr/local/sbin/aletheia-session -- /usr/bin/Xorg :0 vt7 -nolisten tcp
+Restart=on-failure
+RestartSec=2
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=multi-user.target

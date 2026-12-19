@@ -1,0 +1,12 @@
+#!/bin/sh
+# The live desktop: the ALETHEIA window and a terminal, under a small window manager.
+export HOME=/root LANG=C.UTF-8 ALETHEIA_ROOT=/root
+cd /root
+if [ ! -d cases ]; then
+    mkdir -p cases
+    aletheia init cases/CASE-LIVE --case-id CASE-LIVE --examiner "Live examiner" >/dev/null
+fi
+xsetroot -solid '#12233a'
+xterm -geometry 100x12-10-10 -fa 'DejaVu Sans Mono' -fs 10 -bg '#0f1c2e' -fg '#cfe3f7' -title 'ALETHEIA shell' &
+aletheia-gui --cases-root /root/cases --start-services &
+exec openbox
