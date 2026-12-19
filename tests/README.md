@@ -42,8 +42,8 @@ acqstat        -> acqstat: PASS
 
 Useful environment variables:
 
-* `VESTARA_FORCE_XV6_BUILD=1` — rebuild `xv6/` from scratch before testing.
-* `VESTARA_SKIP_XV6_BUILD=1` — use existing `xv6/xv6.img` and `xv6/fs.img`.
+* `ALETHEIA_FORCE_XV6_BUILD=1` — rebuild `xv6/` from scratch before testing.
+* `ALETHEIA_SKIP_XV6_BUILD=1` — use existing `xv6/xv6.img` and `xv6/fs.img`.
 * If QEMU or gcc is unavailable, `run_xv6_tests.sh` prints a skip message and
   exits 0.
 

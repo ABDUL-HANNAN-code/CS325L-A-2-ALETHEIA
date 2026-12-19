@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""VESTARA OS M6 experiments and graphs.
+"""ALETHEIA OS M6 experiments and graphs.
 
 Measures the three algorithm pairs requested by the specification and writes
 the raw measurements as CSV plus one PNG chart per experiment:
@@ -108,7 +108,7 @@ def environment_text(out_dir: Path, data_dir: Path) -> None:
         pass
     gcc = run(["gcc", "--version"]).stdout.splitlines()
     lines = [
-        "VESTARA OS experiment environment",
+        "ALETHEIA OS experiment environment",
         f"generated_utc: {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}",
         f"system: {uname.system} {uname.release} {uname.version}",
         f"machine: {uname.machine}",
@@ -192,7 +192,7 @@ def plot_lines(
     fig.text(
         0.01,
         0.01,
-        "VESTARA OS · median of repeated runs, warm page cache · machine details in graphs/environment.txt",
+        "ALETHEIA OS · median of repeated runs, warm page cache · machine details in graphs/environment.txt",
         fontsize=7.5,
         color="#6b7280",
     )
@@ -318,7 +318,7 @@ def run_chain(out_dir: Path, tmp: Path, counts: tuple[int, ...], reps: int) -> N
 
 
 # --------------------------------------------------------------------------
-# 3. Acquisition (vestara acquire -> acq_worker algorithms A and B)
+# 3. Acquisition (aletheia acquire -> acq_worker algorithms A and B)
 # --------------------------------------------------------------------------
 
 
@@ -326,7 +326,7 @@ def run_acquisition(out_dir: Path, tmp: Path, sizes: tuple[int, ...], reps: int)
     rows: list[dict] = []
     print("== acquisition experiment ==")
     case = tmp / "CASE-ACQ-EXP"
-    r = run([str(BIN / "vestara"), "init", str(case), "--case-id", "CASE-ACQ-EXP", "--examiner", "Experiment"])
+    r = run([str(BIN / "aletheia"), "init", str(case), "--case-id", "CASE-ACQ-EXP", "--examiner", "Experiment"])
     if r.returncode != 0:
         raise RuntimeError(f"case init failed: {r.stdout} {r.stderr}")
 
@@ -336,7 +336,7 @@ def run_acquisition(out_dir: Path, tmp: Path, sizes: tuple[int, ...], reps: int)
     dlog = tmp / "custodyd-exp.log"
     logfh = open(dlog, "w", encoding="utf-8")
     daemon = subprocess.Popen(
-        [str(BIN / "vestara"), "daemon", str(case), "--interval", "3000"],
+        [str(BIN / "aletheia"), "daemon", str(case), "--interval", "3000"],
         stdout=logfh,
         stderr=subprocess.STDOUT,
     )
@@ -364,7 +364,7 @@ def run_acquisition(out_dir: Path, tmp: Path, sizes: tuple[int, ...], reps: int)
                 warm_id = f"EV-WARM-{size}-{algo}"
                 r = run(
                     [
-                        str(BIN / "vestara"),
+                        str(BIN / "aletheia"),
                         "acquire",
                         str(case),
                         str(src),
@@ -388,7 +388,7 @@ def run_acquisition(out_dir: Path, tmp: Path, sizes: tuple[int, ...], reps: int)
                     start = time.perf_counter()
                     r = run(
                         [
-                            str(BIN / "vestara"),
+                            str(BIN / "aletheia"),
                             "acquire",
                             str(case),
                             str(src),
@@ -513,7 +513,7 @@ def plot_protection(out_dir: Path) -> bool:
     fig.text(
         0.01,
         0.01,
-        "Measured by extra-feature/experiment/protection_test.sh on a scratch loop device, patched Linux 6.12.",
+        "Measured on patched Linux 6.12 in QEMU. Blocked: the program failed and the raw data did not change.",
         fontsize=7.5,
         color="#6b7280",
     )
@@ -555,7 +555,7 @@ def main(argv: list[str]) -> int:
         print("graphs/protection_experiment.csv missing or incomplete", file=sys.stderr)
         return 1
 
-    for name in ("vestara", "verify_worker", "acq_worker", "chain_check", "gen_journal"):
+    for name in ("aletheia", "verify_worker", "acq_worker", "chain_check", "gen_journal"):
         if not os.access(BIN / name, os.X_OK):
             print(f"missing {BIN / name}; run `make all experiment-bins` first", file=sys.stderr)
             return 2
@@ -566,7 +566,7 @@ def main(argv: list[str]) -> int:
 
     data_root = pick_data_dir()
     environment_text(out_dir, data_root)
-    tmp = Path(tempfile.mkdtemp(prefix="vestara-exp-", dir=str(data_root)))
+    tmp = Path(tempfile.mkdtemp(prefix="aletheia-exp-", dir=str(data_root)))
     print(f"temporary experiment data: {tmp}")
     try:
         run_verify(out_dir, tmp, sizes, args.reps)

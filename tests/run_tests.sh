@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# End-to-end integration test for VESTARA OS:
+# End-to-end integration test for ALETHEIA OS:
 #   acquisition A/B -> verification service -> custody daemon -> checkpoints ->
 #   signals (SIGINT/SIGTERM, .partial), tamper detection, reports, dashboard.
 set -euo pipefail
@@ -15,7 +15,7 @@ cleanup() {
     for p in "${PIDS[@]:-}"; do
         [ -n "$p" ] && kill -TERM "$p" 2>/dev/null || true
     done
-    # Reap background services spawned by `vestara verify` for this test tree.
+    # Reap background services spawned by `aletheia verify` for this test tree.
     pkill -TERM -f "$TMP" 2>/dev/null || true
     sleep 0.2
     for p in "${PIDS[@]:-}"; do
@@ -44,7 +44,7 @@ echo "== hashes =="
 "$BIN/hash_test"
 
 echo "== repository layout =="
-for p in README.md Makefile app/vestara.pro module1-242757 module2-242709 \
+for p in README.md Makefile app/aletheia.pro module1-242757 module2-242709 \
          module3-242727 extra-feature xv6 patches/combined.patch \
          patches/member1.patch patches/member2.patch patches/member3.patch \
          graphs report tests; do
@@ -62,12 +62,12 @@ pass "layout, .gitignore and combined xv6 patch check"
 
 echo "== case init =="
 CASE="$TMP/CASE-2026-001"
-"$BIN/vestara" init "$CASE" --case-id CASE-2026-001 --examiner "Test Examiner" --chain-algo B >/dev/null
+"$BIN/aletheia" init "$CASE" --case-id CASE-2026-001 --examiner "Test Examiner" --chain-algo B >/dev/null
 [ -f "$CASE/case.db" ] || fail "case.db not created"
 [ -p "$CASE/runtime/evidence.fifo" ] || fail "evidence.fifo not created"
 [ -p "$CASE/runtime/custody.fifo" ] || fail "custody.fifo not created"
 pass "case initialized with runtime FIFOs"
-if "$BIN/vestara" init "$CASE" --case-id DIFFERENT --examiner "Other" >"$TMP/reinit.out" 2>&1; then
+if "$BIN/aletheia" init "$CASE" --case-id DIFFERENT --examiner "Other" >"$TMP/reinit.out" 2>&1; then
     fail "case directory accepted a different case ID"
 fi
 grep -q 'already belongs to CASE-2026-001' "$TMP/reinit.out" ||
@@ -86,8 +86,8 @@ SRC="$TMP/source.raw"
 head -c 4194304 /dev/urandom > "$SRC"
 SRC_SHA="$(sha256sum "$SRC" | awk '{print $1}')"
 SRC_REAL="$(realpath "$SRC")"
-"$BIN/vestara" acquire "$CASE" "$SRC" --id EV-A --label "algo A" --algo A --no-verify >"$TMP/acq-a.out" 2>"$TMP/acq-a.err"
-"$BIN/vestara" acquire "$CASE" "$SRC" --id EV-B --label "algo B" --algo B --no-verify >"$TMP/acq-b.out" 2>"$TMP/acq-b.err"
+"$BIN/aletheia" acquire "$CASE" "$SRC" --id EV-A --label "algo A" --algo A --no-verify >"$TMP/acq-a.out" 2>"$TMP/acq-a.err"
+"$BIN/aletheia" acquire "$CASE" "$SRC" --id EV-B --label "algo B" --algo B --no-verify >"$TMP/acq-b.out" 2>"$TMP/acq-b.err"
 grep -q "^ACQUIRED|EV-A|$SRC_SHA|4194304|" "$TMP/acq-a.out" || fail "algo A acquire output wrong"
 grep -q "^ACQUIRED|EV-B|$SRC_SHA|4194304|" "$TMP/acq-b.out" || fail "algo B acquire output wrong"
 [ -f "$CASE/evidence/EV-A.raw" ] || fail "algo A image missing"
@@ -137,7 +137,7 @@ pass "SHA-256 and BLAKE2b-256 digests match for both algorithms"
 
 echo "== custody daemon: FIFO, SIGUSR1, checkpoints =="
 DAEMON_LOG="$TMP/custodyd.log"
-"$BIN/vestara" daemon "$CASE" --interval 1 >"$DAEMON_LOG" 2>&1 &
+"$BIN/aletheia" daemon "$CASE" --interval 1 >"$DAEMON_LOG" 2>&1 &
 DAEMON_PID=$!
 PIDS+=("$DAEMON_PID")
 wait_until 5 grep -q "custodyd ready" "$DAEMON_LOG" || fail "custodyd did not become ready"
@@ -166,16 +166,16 @@ pass "custody.fifo event appended and SIGUSR1 logged status"
 
 echo "== verification service and CLI =="
 VSVC_LOG="$TMP/verify-svc.log"
-"$BIN/vestara-verify" --db "$CASE/case.db" --case CASE-2026-001 \
+"$BIN/aletheia-verify" --db "$CASE/case.db" --case CASE-2026-001 \
     --evidence-fifo "$CASE/runtime/evidence.fifo" \
     --custody-fifo "$CASE/runtime/custody.fifo" --algo B >"$VSVC_LOG" 2>&1 &
 VSVC_PID=$!
 PIDS+=("$VSVC_PID")
-wait_until 5 grep -q "vestara-verify ready" "$VSVC_LOG" || fail "vestara-verify did not start"
+wait_until 5 grep -q "aletheia-verify ready" "$VSVC_LOG" || fail "aletheia-verify did not start"
 
-"$BIN/vestara" verify "$CASE" EV-A --algo B --timeout 60 >"$TMP/verify-a.out" 2>"$TMP/verify-a.err" ||
+"$BIN/aletheia" verify "$CASE" EV-A --algo B --timeout 60 >"$TMP/verify-a.out" 2>"$TMP/verify-a.err" ||
     fail "EV-A did not verify: $(cat "$TMP/verify-a.out" "$TMP/verify-a.err")"
-"$BIN/vestara" verify "$CASE" EV-B --algo B --timeout 60 >"$TMP/verify-b.out" 2>"$TMP/verify-b.err" ||
+"$BIN/aletheia" verify "$CASE" EV-B --algo B --timeout 60 >"$TMP/verify-b.out" 2>"$TMP/verify-b.err" ||
     fail "EV-B did not verify: $(cat "$TMP/verify-b.out" "$TMP/verify-b.err")"
 grep -q "^VERIFY|EV-A|verified|expected=$SRC_SHA|actual=$SRC_SHA|blake2b=$BLK2$" "$TMP/verify-a.out" ||
     fail "EV-A verify output wrong: $(cat "$TMP/verify-a.out")"
@@ -206,7 +206,7 @@ pass "verification service verified both images and recorded audit events"
 
 echo "== dashboard API =="
 PPORT=18505
-VESTARA_BIN="$BIN/vestara" python3 "$ROOT/module1-242757/dashboard/server.py" \
+ALETHEIA_BIN="$BIN/aletheia" python3 "$ROOT/module1-242757/dashboard/server.py" \
     --cases-root "$TMP" --port "$PPORT" >"$TMP/server.log" 2>&1 &
 SPID=$!
 PIDS+=("$SPID")
@@ -252,7 +252,7 @@ status, headers, body = get("/api/report?case=CASE-2026-001&format=html")
 assert b"CASE-2026-001" in body and b"Custody chain: VALID" in body
 
 status, headers, body = get("/")
-assert b"VESTARA" in body, "index page missing"
+assert b"ALETHEIA" in body, "index page missing"
 assert headers.get("X-Content-Type-Options") == "nosniff"
 
 for bad in ("/api/case?case=missing", "/api/case?case=..%2F..%2Fetc"):
@@ -262,12 +262,12 @@ for bad in ("/api/case?case=missing", "/api/case?case=..%2F..%2Fetc"):
     except urllib.error.HTTPError as e:
         assert e.code == 404, (bad, e.code)
 
-# POST without X-Vestara is rejected.
+# POST without X-Aletheia is rejected.
 req = urllib.request.Request(BASE + "/api/check", data=b"{}", method="POST",
                              headers={"Content-Type": "application/json"})
 try:
     urllib.request.urlopen(req)
-    raise AssertionError("POST without X-Vestara was accepted")
+    raise AssertionError("POST without X-Aletheia was accepted")
 except urllib.error.HTTPError as e:
     assert e.code == 403, e.code
 
@@ -276,7 +276,7 @@ req = urllib.request.Request(
     BASE + "/api/check",
     data=json.dumps({"case": "CASE-2026-001"}).encode(),
     method="POST",
-    headers={"Content-Type": "application/json", "X-Vestara": "1"},
+    headers={"Content-Type": "application/json", "X-Aletheia": "1"},
 )
 with urllib.request.urlopen(req) as r:
     res = json.load(r)
@@ -288,7 +288,7 @@ echo "== tamper detection =="
 # Truncate the acquired image, then re-verify through the running service.
 truncate -s 3145728 "$CASE/evidence/EV-A.raw"
 set +e
-"$BIN/vestara" verify "$CASE" EV-A --algo B --timeout 60 >"$TMP/verify-mismatch.out" 2>"$TMP/verify-mismatch.err"
+"$BIN/aletheia" verify "$CASE" EV-A --algo B --timeout 60 >"$TMP/verify-mismatch.out" 2>"$TMP/verify-mismatch.err"
 VRC=$?
 set -e
 [ "$VRC" -eq 1 ] || fail "truncated image should verify with exit 1, got $VRC: $(cat "$TMP/verify-mismatch.out" "$TMP/verify-mismatch.err")"
@@ -312,6 +312,18 @@ assert row[0] == "mismatch" and row[1] == actual, (row, actual)
 PY
 pass "truncated image reported as mismatch, not verified"
 
+# Put the original bytes back: the same image must verify again.
+cp "$CASE/evidence/EV-A.raw" "$TMP/EV-A.truncated"
+cp "$SRC" "$CASE/evidence/EV-A.raw"
+"$BIN/aletheia" verify "$CASE" EV-A --algo B --timeout 60 >"$TMP/verify-restored.out" 2>&1 ||
+    fail "restored image did not verify: $(cat "$TMP/verify-restored.out")"
+grep -q "^VERIFY|EV-A|verified|expected=$SRC_SHA|actual=$SRC_SHA|blake2b=$BLK2$" "$TMP/verify-restored.out" ||
+    fail "restored image output wrong: $(cat "$TMP/verify-restored.out")"
+pass "restored image verifies again after a mismatch"
+cp "$TMP/EV-A.truncated" "$CASE/evidence/EV-A.raw"
+"$BIN/aletheia" verify "$CASE" EV-A --algo B --timeout 60 >/dev/null 2>&1 &&
+    fail "image truncated a second time was accepted"
+
 # Modified journal copy must be reported as broken.
 cp "$CASE/case.db" "$TMP/tampered.db"
 python3 - "$TMP/tampered.db" <<'PY'
@@ -330,23 +342,23 @@ set -e
 pass "modified journal copy reported as broken at seq 2"
 
 echo "== verify service SIGTERM: operational failure, not tamper =="
-"$BIN/vestara-verify" --db "$CASE/case.db" --case CASE-2026-001 \
+"$BIN/aletheia-verify" --db "$CASE/case.db" --case CASE-2026-001 \
     --evidence-fifo "$CASE/runtime/evidence.fifo" \
     --custody-fifo "$CASE/runtime/custody.fifo" --algo B >/dev/null 2>&1 &
 VSVC2_PID=$!
 PIDS+=("$VSVC2_PID")
 sleep 0.4
 kill -TERM "$VSVC2_PID" 2>/dev/null || true
-wait "$VSVC2_PID" 2>/dev/null || true
-kill -TERM "$VSVC_PID" 2>/dev/null || true
-wait "$VSVC_PID" 2>/dev/null || true
+wait "$VSVC2_PID" || fail "idle verification service did not exit cleanly"
+kill -INT "$VSVC_PID" 2>/dev/null || true
+wait "$VSVC_PID" || fail "SIGINT to the verification service was not a clean exit"
 pass "verification worker stopped cleanly"
 
 echo "== custodyd SIGTERM during journal writes =="
-python3 - "$CASE/runtime/custody.fifo" <<'PY'
+python3 - "$CASE/runtime/custody.fifo" <<'PY' &
 import os, sys
 fd = os.open(sys.argv[1], os.O_WRONLY)
-for i in range(25):
+for i in range(1200):  # more than the 1024-slot queue holds
     os.write(fd, f"EVENT|tester|NOTE|EV-B|burst-{i}\n".encode())
 os.close(fd)
 PY
@@ -362,11 +374,14 @@ while time.time() < end:
         break
     time.sleep(0.05)
 PY
+if "$BIN/aletheia" daemon "$CASE" >"$TMP/second.log" 2>&1; then
+    fail "a second custodyd was allowed on the same case"
+fi
 kill -TERM "$DAEMON_PID"
 wait "$DAEMON_PID" || fail "custodyd did not exit cleanly on SIGTERM"
 grep -q "final checkpoint written; shutting down" "$DAEMON_LOG" ||
     fail "custodyd did not log the final checkpoint"
-"$BIN/vestara" custody-check "$CASE" >/dev/null || fail "chain invalid after custodyd SIGTERM"
+"$BIN/aletheia" custody-check "$CASE" >/dev/null || fail "chain invalid after custodyd SIGTERM"
 python3 - "$CASE/case.db" <<'PY'
 import sqlite3, sys
 con = sqlite3.connect(sys.argv[1])
@@ -376,25 +391,25 @@ burst = con.execute("SELECT COUNT(*) FROM custody WHERE detail LIKE 'burst-%'").
 con.close()
 assert last is not None, "no checkpoint written"
 assert last == (count, "valid"), f"final checkpoint {last} != entries {count}"
-assert burst >= 1, "burst events were not journaled"
-print(f"ok   final checkpoint: entries={last[0]} result={last[1]} (burst events {burst}/25)")
+assert burst == 1200, f"custodyd lost events on SIGTERM: {burst}/1200 journaled"
+print(f"ok   final checkpoint: entries={last[0]} result={last[1]} (burst events {burst}/1200)")
 PY
 # Restart the daemon on the same journal: it must still be valid.
-"$BIN/vestara" daemon "$CASE" --interval 1 >"$TMP/custodyd2.log" 2>&1 &
+"$BIN/aletheia" daemon "$CASE" --interval 1 >"$TMP/custodyd2.log" 2>&1 &
 DAEMON2_PID=$!
 PIDS+=("$DAEMON2_PID")
 wait_until 5 grep -q "custodyd ready" "$TMP/custodyd2.log" || fail "custodyd restart failed"
 sleep 0.3
 kill -TERM "$DAEMON2_PID" 2>/dev/null || true
 wait "$DAEMON2_PID" 2>/dev/null || true
-"$BIN/vestara" custody-check "$CASE" >/dev/null || fail "chain invalid after custodyd restart"
+"$BIN/aletheia" custody-check "$CASE" >/dev/null || fail "chain invalid after custodyd restart"
 pass "custodyd committed a final checkpoint and chain stayed valid after restart"
 
 echo "== interrupted acquisition (SIGINT -> .partial) =="
 BIG="$TMP/big.raw"
 truncate -s 268435456 "$BIG"
 [ "$(stat -c %s "$BIG")" -eq 268435456 ] || fail "big source not created"
-"$BIN/vestara" acquire "$CASE" "$BIG" --id EV-INT --label "interrupted" --algo B \
+"$BIN/aletheia" acquire "$CASE" "$BIG" --id EV-INT --label "interrupted" --algo B \
     --block-size 4096 --ring-slots 2 --no-verify >"$TMP/acq-int.out" 2>"$TMP/acq-int.err" &
 ACQ_PID=$!
 wait_until 5 test -e "$CASE/evidence/EV-INT.raw" || fail "acquisition destination never appeared"
@@ -443,16 +458,16 @@ pass "acq_worker SIGTERM flushed, closed and renamed to .partial"
 
 echo "== interrupted verification recorded as operational failure =="
 CASE2="$TMP/CASE-VERIFY-INT"
-"$BIN/vestara" init "$CASE2" --case-id CASE-VERIFY-INT --examiner "Test Examiner" >/dev/null
-"$BIN/vestara" acquire "$CASE2" "$BIG" --id EV-SLOW --algo A --no-verify >/dev/null 2>&1 ||
+"$BIN/aletheia" init "$CASE2" --case-id CASE-VERIFY-INT --examiner "Test Examiner" >/dev/null
+"$BIN/aletheia" acquire "$CASE2" "$BIG" --id EV-SLOW --algo A --no-verify >/dev/null 2>&1 ||
     fail "slow acquisition for verify interrupt test failed"
-"$BIN/vestara" verify "$CASE2" EV-SLOW --algo A --timeout 30 \
+"$BIN/aletheia" verify "$CASE2" EV-SLOW --algo A --timeout 30 \
     >"$TMP/verify-int.out" 2>"$TMP/verify-int.err" &
 VCLI_PID=$!
 wait_until 10 grep -q "VERIFY-START|EV-SLOW" "$CASE2/runtime/verify.log" ||
     fail "verify worker did not start for interrupt test"
-VSPID="$(pgrep -f "vestara-verify --db $CASE2/case.db" | head -n1 || true)"
-[ -n "$VSPID" ] || fail "cannot find spawned vestara-verify process"
+VSPID="$(pgrep -f "aletheia-verify --db $CASE2/case.db" | head -n1 || true)"
+[ -n "$VSPID" ] || fail "cannot find spawned aletheia-verify process"
 kill -TERM "$VSPID"
 for _ in $(seq 1 300); do
     kill -0 "$VCLI_PID" 2>/dev/null || break
@@ -489,12 +504,47 @@ bad = con.execute("SELECT COUNT(*) FROM custody WHERE event='VERIFICATION_MISMAT
 con.close()
 assert bad == 0, "interruption was misclassified as tamper"
 PY
-"$BIN/vestara" custody-check "$CASE2" >/dev/null || fail "CASE2 chain invalid"
+"$BIN/aletheia" custody-check "$CASE2" >/dev/null || fail "CASE2 chain invalid"
 pass "service SIGTERM saved operational failure, not tamper"
 
+echo "== SIGINT to the GUI stops the whole application =="
+if [ -x "$BIN/aletheia-gui" ]; then
+    CASE3="$TMP/gui/CASE-GUI"
+    "$BIN/aletheia" init "$CASE3" --case-id CASE-GUI --examiner "Test Examiner" >/dev/null
+    QT_QPA_PLATFORM=offscreen setsid "$BIN/aletheia-gui" --cases-root "$TMP/gui" --start-services \
+        >"$TMP/gui.log" 2>&1 &
+    GUI_PID=$!
+    PIDS+=("$GUI_PID")
+    wait_until 10 grep -q "aletheia-verify ready" "$CASE3/runtime/verify.log" ||
+        fail "GUI did not start aletheia-verify: $(cat "$TMP/gui.log")"
+    wait_until 10 grep -q "custodyd ready" "$CASE3/runtime/custodyd.log" ||
+        fail "GUI did not start custodyd"
+    # One acquisition must reach all three modules without further input.
+    "$BIN/aletheia" acquire "$CASE3" "$SRC" --id EV-G >/dev/null 2>&1
+    wait_until 10 grep -q "VERIFY|EV-G|verified" "$CASE3/runtime/verify.log" ||
+        fail "evidence did not flow to the verification service"
+    # A terminal sends Ctrl+C to the whole process group. The services must be
+    # outside it, so that the window can stop them one after the other.
+    for p in $(pgrep -f "/(custodyd|aletheia-verify) .*$CASE3"); do
+        [ "$(ps -o pgid= -p "$p" | tr -d ' ')" != "$GUI_PID" ] ||
+            fail "a service shares the window's process group"
+    done
+    kill -INT -- "-$GUI_PID"
+    wait "$GUI_PID" || fail "GUI did not exit cleanly on SIGINT: $(cat "$TMP/gui.log")"
+    if pgrep -f "$CASE3" >/dev/null; then
+        fail "processes left after SIGINT: $(pgrep -af "$CASE3")"
+    fi
+    grep -q "final checkpoint written; shutting down" "$CASE3/runtime/custodyd.log" ||
+        fail "custodyd wrote no final checkpoint on GUI shutdown"
+    "$BIN/aletheia" custody-check "$CASE3" >/dev/null || fail "chain invalid after GUI shutdown"
+    pass "one SIGINT closed the GUI, custodyd and aletheia-verify; no process left"
+else
+    echo "skip aletheia-gui not built"
+fi
+
 echo "== reports =="
-"$BIN/vestara" report "$CASE" --format json --out "$TMP/report.json" >/dev/null
-"$BIN/vestara" report "$CASE" --format html --out "$TMP/report.html" >/dev/null
+"$BIN/aletheia" report "$CASE" --format json --out "$TMP/report.json" >/dev/null
+"$BIN/aletheia" report "$CASE" --format html --out "$TMP/report.html" >/dev/null
 [ -s "$TMP/report.json" ] || fail "json report empty"
 grep -q 'CASE-2026-001' "$TMP/report.html" || fail "html report missing case id"
 grep -q 'Custody chain: VALID' "$TMP/report.html" || fail "html report chain status missing"
@@ -502,7 +552,7 @@ python3 - "$TMP/report.json" "$TMP/report.html" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
 html = open(sys.argv[2]).read()
-assert data["tool"] == "VESTARA OS"
+assert data["tool"] == "ALETHEIA OS"
 assert data["chain"]["valid"] is True and data["chain"]["algo"] == "B"
 assert len(data["evidence"]) == 3, len(data["evidence"])
 by_id = {e["id"]: e for e in data["evidence"]}
@@ -521,11 +571,11 @@ PY
 
 echo "== protection interface (unpatched kernel) =="
 set +e
-POUT="$("$BIN/protect_ctl" /dev/vestara-no-such status 2>&1)"
+POUT="$("$BIN/protect_ctl" /dev/aletheia-no-such status 2>&1)"
 PRC=$?
 set -e
 [ "$PRC" -eq 1 ] || fail "protect_ctl unsupported should exit 1, got $PRC"
-[[ "$POUT" == PROTECT\|vestara-no-such\|unsupported\|* ]] ||
+[[ "$POUT" == PROTECT\|aletheia-no-such\|unsupported\|* ]] ||
     fail "protect_ctl unsupported output wrong: $POUT"
 pass "protect_ctl reports unsupported without the kernel patch"
 # A block device without the protection attribute must be refused before open.
@@ -533,11 +583,11 @@ BLKDEV=""
 for b in /sys/block/*; do
     d="/dev/$(basename "$b")"
     [ -b "$d" ] || continue
-    [ -e "$b/vestara_protected" ] && continue
+    [ -e "$b/aletheia_protected" ] && continue
     BLKDEV="$d"; break
 done
 if [ -n "$BLKDEV" ]; then
-    if "$BIN/vestara" acquire "$CASE" "$BLKDEV" --id EV-BLK >"$TMP/blk.out" 2>&1; then
+    if "$BIN/aletheia" acquire "$CASE" "$BLKDEV" --id EV-BLK >"$TMP/blk.out" 2>&1; then
         fail "unprotected block source was accepted"
     fi
     grep -q "refusing unprotected block source" "$TMP/blk.out" ||
@@ -549,7 +599,7 @@ else
 fi
 
 echo "== status / custody-check JSON =="
-"$BIN/vestara" status "$CASE" --json >"$TMP/status.json" 2>/dev/null
+"$BIN/aletheia" status "$CASE" --json >"$TMP/status.json" 2>/dev/null
 python3 - "$TMP/status.json" "$CASE/case.db" <<'PY'
 import json, sqlite3, sys
 s = json.load(open(sys.argv[1]))
@@ -564,7 +614,7 @@ n = con.execute("SELECT COUNT(*) FROM custody").fetchone()[0]
 con.close()
 assert s["chain"]["entries"] == n, (s["chain"]["entries"], n)
 PY
-"$BIN/vestara" custody-check "$CASE" --json >"$TMP/chain.json" 2>/dev/null
+"$BIN/aletheia" custody-check "$CASE" --json >"$TMP/chain.json" 2>/dev/null
 python3 - "$TMP/chain.json" <<'PY'
 import json, sys
 c = json.load(open(sys.argv[1]))

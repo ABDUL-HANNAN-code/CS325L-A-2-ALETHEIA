@@ -45,7 +45,7 @@ the ones used by the real services.
 | :--- | :--- | :--- |
 | Verification | **A** one thread hashing SHA-256 then BLAKE2b-256 sequentially; **B** two 512 KiB-stack threads hashing both digests in parallel and joining on `sem_done` | `build/verify_worker --image FILE --progress-fd 1 --algo A\|B` |
 | Chain check | **A** SHA-256 hash links; **B** BLAKE2b-256 hash links (same linked-record construction) | `build/chain_check --db DB --case ID --algo A\|B` |
-| Acquisition | **A** single-thread read→write loop; **B** reader thread (1 MiB stack) + writer thread connected by a 4-slot, 1 MiB ring buffer with `sem_empty`/`sem_full` | `build/vestara acquire CASE SRC --algo A\|B --no-verify` |
+| Acquisition | **A** single-thread read→write loop; **B** reader thread (1 MiB stack) + writer thread connected by a 4-slot, 1 MiB ring buffer with `sem_empty`/`sem_full` | `build/aletheia acquire CASE SRC --algo A\|B --no-verify` |
 
 The chain experiment includes the SQLite open/read cost, because that is what
 a real checkpoint pays. Journal sizes are 100 to 50,000 entries.
@@ -101,15 +101,14 @@ experiment runs with `custodyd` listening so the custody FIFO does not add a
 
 ## Extra feature: protection matrix
 
-`protection_experiment.csv` is produced on a host booted with the patched
-Linux 6.12 kernel by:
+`protection_experiment.csv` was measured on the patched Linux 6.12 kernel,
+booted in QEMU. To repeat it and redraw the chart:
 
 ```sh
-sudo ./extra-feature/experiment/protection_test.sh graphs/protection_experiment.csv
-python3 graphs/experiment.py --only-protection
+make vm-test KERNEL=linux-6.12/arch/x86/boot/bzImage
 ```
 
 The matrix has 8 cells (write, `dd`, `mkfs.ext4`, `BLKDISCARD` × protected /
-unprotected). It is not generated in this repository's CI because the test
-host does not run the patched kernel; the script refuses to guess results.
+unprotected). A cell is "blocked" only if the program failed and the raw data
+did not change; the script never guesses a result.
 See `extra-feature/README.md` for the kernel patch and live-image build.

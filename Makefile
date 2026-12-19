@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# VESTARA OS - top-level build for the userspace services, CLI and Qt GUI.
+# ALETHEIA OS - top-level build for the userspace services, CLI and Qt GUI.
 
 CC      ?= gcc
 PYTHON  ?= python3
@@ -11,12 +11,12 @@ BUILD   := build
 OBJ     := $(BUILD)/obj
 
 COMMON_OBJS := $(OBJ)/common.o $(OBJ)/protocol.o $(OBJ)/sha256.o $(OBJ)/blake2b.o
-BINS := $(BUILD)/vestara-verify $(BUILD)/verify_worker \
+BINS := $(BUILD)/aletheia-verify $(BUILD)/verify_worker \
         $(BUILD)/custodyd $(BUILD)/chain_check $(BUILD)/protect_ctl \
-        $(BUILD)/vestara $(BUILD)/acq_worker
+        $(BUILD)/aletheia $(BUILD)/acq_worker
 TEST_BINS := $(BUILD)/hash_test
 
-.PHONY: all bins gui test-bins tests test experiments xv6-test clean distclean
+.PHONY: all bins gui test-bins tests test experiments xv6-test vm-test clean distclean
 
 all: bins
 	@if command -v qmake6 >/dev/null 2>&1 || command -v qmake >/dev/null 2>&1; then \
@@ -47,8 +47,8 @@ $(OBJ)/blake2b.o: common/blake2b.c common/blake2b.h | $(OBJ)
 $(BUILD)/verify_worker: module1-242757/src/verify_worker.c $(COMMON_OBJS) | $(OBJ)
 	$(CC) $(CFLAGS) $(INCLUDES) module1-242757/src/verify_worker.c $(COMMON_OBJS) -o $@ $(LDLIBS)
 
-$(BUILD)/vestara-verify: module1-242757/src/vestara_verify.c module2-242709/src/db.c $(COMMON_OBJS) | $(OBJ)
-	$(CC) $(CFLAGS) $(INCLUDES) module1-242757/src/vestara_verify.c module2-242709/src/db.c $(COMMON_OBJS) -o $@ $(LDLIBS)
+$(BUILD)/aletheia-verify: module1-242757/src/aletheia_verify.c module2-242709/src/db.c $(COMMON_OBJS) | $(OBJ)
+	$(CC) $(CFLAGS) $(INCLUDES) module1-242757/src/aletheia_verify.c module2-242709/src/db.c $(COMMON_OBJS) -o $@ $(LDLIBS)
 
 # ---- Member 2 (242709): custody database, daemon, chain checker, protection
 $(BUILD)/custodyd: module2-242709/src/custodyd.c module2-242709/src/db.c $(COMMON_OBJS) | $(OBJ)
@@ -61,16 +61,16 @@ $(BUILD)/protect_ctl: module2-242709/tools/protect_ctl.c module2-242709/src/db.c
 	$(CC) $(CFLAGS) $(INCLUDES) module2-242709/tools/protect_ctl.c module2-242709/src/db.c $(COMMON_OBJS) -o $@ $(LDLIBS)
 
 # ---- Member 3 (242727): CLI orchestrator, acquisition worker, identity -----
-$(BUILD)/vestara: module3-242727/src/vestara.c module3-242727/src/identity.c module2-242709/src/db.c $(COMMON_OBJS) | $(OBJ)
-	$(CC) $(CFLAGS) $(INCLUDES) module3-242727/src/vestara.c module3-242727/src/identity.c module2-242709/src/db.c $(COMMON_OBJS) -o $@ $(LDLIBS)
+$(BUILD)/aletheia: module3-242727/src/aletheia.c module3-242727/src/identity.c module2-242709/src/db.c $(COMMON_OBJS) | $(OBJ)
+	$(CC) $(CFLAGS) $(INCLUDES) module3-242727/src/aletheia.c module3-242727/src/identity.c module2-242709/src/db.c $(COMMON_OBJS) -o $@ $(LDLIBS)
 
 $(BUILD)/acq_worker: module3-242727/src/acq_worker.c $(COMMON_OBJS) | $(OBJ)
 	$(CC) $(CFLAGS) $(INCLUDES) module3-242727/src/acq_worker.c $(COMMON_OBJS) -o $@ $(LDLIBS)
 
 # ---- Qt shared application (app/) -----------------------------------------
 gui:
-	@cd app && (command -v qmake6 >/dev/null 2>&1 && qmake6 vestara.pro || qmake vestara.pro) && $(MAKE)
-	@test -x $(BUILD)/vestara-gui && echo "built $(BUILD)/vestara-gui"
+	@cd app && (command -v qmake6 >/dev/null 2>&1 && qmake6 aletheia.pro || qmake aletheia.pro) && $(MAKE)
+	@test -x $(BUILD)/aletheia-gui && echo "built $(BUILD)/aletheia-gui"
 
 # ---- Tests and experiments -------------------------------------------------
 $(BUILD)/hash_test: tests/hash_test.c $(COMMON_OBJS) | $(OBJ)
@@ -95,6 +95,14 @@ experiments: bins experiment-bins
 
 xv6-test:
 	bash tests/run_xv6_tests.sh
+
+# Extra feature on the patched kernel: make vm-test KERNEL=.../bzImage
+vm-test: bins
+	@test -n "$(KERNEL)" || { echo "usage: make vm-test KERNEL=linux-6.12/arch/x86/boot/bzImage"; exit 2; }
+	bash extra-feature/vm/run-vm.sh "$(KERNEL)" test extra-feature/results
+	mv extra-feature/results/protection_experiment.csv graphs/
+	rm -f extra-feature/results/exit-code
+	$(PYTHON) graphs/experiment.py --only-protection
 
 clean:
 	rm -rf $(BUILD) app/Makefile app/.qmake.stash

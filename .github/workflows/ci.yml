@@ -27,4 +27,4 @@ jobs:
       - name: xv6 add-on tests in QEMU
         run: make xv6-test
         env:
-          VESTARA_FORCE_XV6_BUILD: "1"
+          ALETHEIA_FORCE_XV6_BUILD: "1"

@@ -16,20 +16,20 @@ if ! command -v gcc >/dev/null 2>&1; then
     exit 0
 fi
 
-if [ "${VESTARA_SKIP_XV6_BUILD:-0}" != "1" ]; then
+if [ "${ALETHEIA_SKIP_XV6_BUILD:-0}" != "1" ]; then
     # Only rebuild when the binary or filesystem image is absent; use
-    # VESTARA_FORCE_XV6_BUILD=1 to force a clean rebuild.
-    if [ "${VESTARA_FORCE_XV6_BUILD:-0}" = "1" ] || \
+    # ALETHEIA_FORCE_XV6_BUILD=1 to force a clean rebuild.
+    if [ "${ALETHEIA_FORCE_XV6_BUILD:-0}" = "1" ] || \
        [ ! -f "$XV6/xv6.img" ] || [ ! -f "$XV6/fs.img" ]; then
         echo "== building xv6 =="
         make -C "$XV6" clean >/dev/null 2>&1 || true
-        make -C "$XV6" >/tmp/vestara_xv6_build.log 2>&1 || {
-            tail -40 /tmp/vestara_xv6_build.log >&2
+        make -C "$XV6" >/tmp/aletheia_xv6_build.log 2>&1 || {
+            tail -40 /tmp/aletheia_xv6_build.log >&2
             echo "xv6 build failed; is gcc-multilib installed?" >&2
             exit 1
         }
-        make -C "$XV6" fs.img >>/tmp/vestara_xv6_build.log 2>&1 || {
-            tail -40 /tmp/vestara_xv6_build.log >&2
+        make -C "$XV6" fs.img >>/tmp/aletheia_xv6_build.log 2>&1 || {
+            tail -40 /tmp/aletheia_xv6_build.log >&2
             echo "xv6 fs.img build failed" >&2
             exit 1
         }
